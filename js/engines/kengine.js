@@ -88,7 +88,9 @@ function incFn(map){
   if(a==='kor') return p=>true;
   if(a==='nk') return p=>p.s==='NK';
   const R=REGIONS.find(r=>r.id===a); const set=R&&R.s?new Set(R.s):S;
-  return p=>set.has(p.s);
+  /* 통계 지도(SM): units를 주면 그 단위만 남긴다(예: 2026년 7월 경계에서 광주 구만). 한국지리 백지도는 units를 쓰지 않는다 */
+  const U=Array.isArray(map.units)&&map.units.length?new Set(map.units):null;
+  return U?p=>set.has(p.s)&&U.has(p.c):p=>set.has(p.s);
 }
 function areaLabel(map){
   const R=REGIONS.find(r=>r.id===map.area); if(R) return R.ko;

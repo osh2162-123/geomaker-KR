@@ -89,26 +89,131 @@ function classify(panel,units){
   return {fill,legend,warn,count:rows.length};
 }
 
+/* ───────── 기호 지도(도형표현도): 원그래프·비례 원·작은 막대 ───────── */
+const SYM_MODES=['pie','bubble','bars'];
+const isSym=m=>SYM_MODES.includes(m);
+/* 조각 색: 흰색부터 진한 쪽으로(흑백 인쇄에서 이웃 조각이 구분되게) */
+const PART_FILL=['#ffffff','#d9d9d9','#9e9e9e','#5e5e5e','#2b2b2b','#bdbdbd'];
+const dark=f=>parseInt(f.slice(1,3),16)<0x80;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function spotOfUnit(spots,u,level){ return spots.find(s=>s.p&&(level==='sido'?s.p.k==='sido'&&s.p.c===u.code:s.p.k==='sgg'&&s.p.c===u.code)); }
+function partsOf(ind,code,vals){ const V=vals||ind.vals||{}; let a=V[code]; if(a==null){ const r=b2a()[code]; if(r!=null) a=V[r]; }
+  if(Array.isArray(a)) return a.map(x=>+x>0?+x:0); if(a!=null&&isFinite(+a)) return [+a]; return null; }
+/* 합계가 크면 시험지처럼 '천 톤'·'백만 명' 단위로 줄인다 */
+function scaleUnit(v,u){ const steps=/^천\s?/.test(u)?['천 ','백만 ','십억 ']:['','천 ','백만 ']; const base=u.replace(/^천\s?/,''); let k=0; while(v>=100000&&k<2){ v/=1000; k++; }
+  return {v:fmt(v),u:(k||/^천/.test(u))?steps[k]+base:u}; }
+function wedge(cx,cy,r,a0,a1){ if(a1-a0>=Math.PI*2-1e-6) return `M${f2(cx-r)} ${f2(cy)}a${f2(r)} ${f2(r)} 0 1 0 ${f2(2*r)} 0a${f2(r)} ${f2(r)} 0 1 0 ${f2(-2*r)} 0Z`;
+  const p=a=>[cx+r*Math.cos(a),cy+r*Math.sin(a)]; const [x0,y0]=p(a0),[x1,y1]=p(a1); return `M${f2(cx)} ${f2(cy)}L${f2(x0)} ${f2(y0)}A${f2(r)} ${f2(r)} 0 ${a1-a0>Math.PI?1:0} 1 ${f2(x1)} ${f2(y1)}Z`; }
+/* panel → {sym:{svg(지도 기준 좌표), labels(LG 속성, 지도 기준), boxes, ext:{l,r,b}}, legend, warn} */
+function symbolLayout(P,map,L,units){
+  const ind=entry(P.key); const warn=[]; const mode=P.mode;
+  if(!ind) return {fill:{},legend:null,warn:[`지표를 찾지 못했어요: ${P.key||'(없음)'}`],sym:null};
+  const parts=Array.isArray(ind.parts)?ind.parts:null;
+  if((mode==='pie'||mode==='bars')&&!parts) return {fill:{},legend:null,warn:[`${ind.ko}은 구성(조각) 자료가 없어 ${mode==='pie'?'원그래프':'막대'}로 그릴 수 없어요. 비례 원이나 칠하기를 고르세요.`],sym:null};
+  const spots=KM.nameSpots(L,map); const pick=Array.isArray(P.pick)&&P.pick.length?new Set(P.pick):null;
+  const rows=[]; const miss=[];
+  for(const u of units){ if(pick&&!pick.has(u.code)) continue; const v=partsOf(ind,u.code,P.vals); const s=spotOfUnit(spots,u,map.level); if(!s) continue;
+    if(!v||!v.some(x=>x>0)){ miss.push(u.name); continue; } rows.push({u,v,tot:v.reduce((a,b)=>a+b,0),x:s.x,y:s.y}); }
+  if(miss.length) warn.push(`값이 없는 지역 ${miss.length}곳(기호 없음): ${miss.slice(0,5).join(', ')}${miss.length>5?' 외':''}`);
+  if(!rows.length) return {fill:{},legend:null,warn:warn.concat(['그릴 값이 없어요.']),sym:null};
+  const W=L.w, H=L.h; let svg=''; const labels=[]; const boxes=[]; const ext={l:0,r:0,b:0};
+  const fills=(parts||[ind.ko]).map((_,i)=>PART_FILL[i%PART_FILL.length]);
+  const lw=0.12;
+  if(mode==='bubble'){
+    const vmax=Math.max(...rows.map(r=>r.tot)); const R=clamp(W*0.075,3,8);
+    const rad=v=>R*Math.sqrt(v/vmax);
+    for(const r of rows.slice().sort((a,b)=>b.tot-a.tot)){ const rr=Math.max(0.35,rad(r.tot)); svg+=`<circle cx="${f2(r.x)}" cy="${f2(r.y)}" r="${f2(rr)}" fill="#c8c8c8" stroke="#000" stroke-width="${lw}"/>`; boxes.push({x:r.x-rr,y:r.y-rr,w:2*rr,h:2*rr}); }
+    const vs=[niceRound(vmax),niceRound(vmax/5),niceRound(vmax/25)].filter((v,i,a)=>v>0&&a.indexOf(v)===i);
+    const u=ind.unit?`(${ind.unit})`:'';
+    return {fill:{},warn,sym:{svg,labels,boxes,ext},legend:{kind:'bubble',title:`${ind.ko}${u}`,vals:vs,rads:vs.map(rad),sig:'bubble'+ind.ko+vs.join()}};
+  }
+  const legend={kind:'box',rows:(parts||[]).map((n,i)=>({fill:fills[i],label:n}))};
+  legend.sig=JSON.stringify(['box','',legend.rows.map(r=>r.fill+r.label)]);
+  if(mode==='bars'){
+    const shares=rows.map(r=>r.v.map(x=>x/r.tot*100)); const smax=Math.max(...shares.flat());
+    const bw=1.1, gap=0.2, hb=clamp(W*0.09,4,7); const n=parts.length; const tw0=n*bw+(n-1)*gap;
+    rows.forEach((r,k)=>{ const x0=r.x-tw0/2, base=r.y+hb/2;
+      shares[k].forEach((sv,i)=>{ const h=Math.max(0.15,hb*sv/smax); svg+=`<rect x="${f2(x0+i*(bw+gap))}" y="${f2(base-h)}" width="${f2(bw)}" height="${f2(h)}" fill="${fills[i]}" stroke="#000" stroke-width="${lw}"/>`; });
+      svg+=`<line x1="${f2(x0-0.4)}" y1="${f2(base)}" x2="${f2(x0+tw0+0.4)}" y2="${f2(base)}" stroke="#000" stroke-width="0.18"/>`;
+      boxes.push({x:x0-0.4,y:base-hb,w:tw0+0.8,h:hb}); });
+    legend.note=`* 막대는 지역별 ${ind.ko}에서 각 항목이 차지하는 비율임.`;
+    return {fill:{},warn,sym:{svg,labels,boxes,ext},legend};
+  }
+  /* 원그래프: 8곳 이하면 지도 밖 좌우 여백에 크게 + 지시선, 많으면 지역 위에 작게 */
+  const outside=P.place==='inside'?false:P.place==='outside'?true:rows.length<=8;
+  const R=outside?clamp(W*0.16,7,11):clamp(W*0.045,2.2,4);
+  const slot=[];
+  if(outside){
+    const gap=3.2, lab=4.2, minDy=2*R+gap;
+    const side=rows.map(r=>r.x<W/2?'l':'r');
+    for(const sd of ['l','r']){ const g=rows.map((r,i)=>({r,i})).filter(o=>side[o.i]===sd).sort((a,b)=>a.r.y-b.r.y); let y=-1e9;
+      for(const o of g){ y=Math.max(o.r.y,y+minDy,R+lab*0.6); slot[o.i]={x:sd==='l'?-(R+lab):W+R+lab,y}; }
+      if(g.length){ ext[sd]=2*R+lab+1.2; const last=slot[g[g.length-1].i].y; ext.b=Math.max(ext.b,last+R+lab-H); } }
+    /* 쪽 기준 x로 바꾸면 왼쪽 원은 음수 → base()가 ext.l만큼 지도를 오른쪽으로 민다 */
+  } else rows.forEach((r,i)=>slot[i]={x:r.x,y:r.y});
+  let small=0;
+  let unitNote=false;
+  /* 바깥 글자 자리 찾기: 이미 놓은 글자 상자, 모든 원(자기 원 포함)과 겹치지 않게 반지름·각도를 바꿔 본다 */
+  const taken=[]; const circ=rows.map((r,i)=>slot[i]);
+  const boxOf=(x,y,t,fs)=>{ const ln=String(t).split('\n'); const w=Math.max(...ln.map(q=>tw(q,fs,'serif'))), h=ln.length*fs*PT*1.25; return {x:x-w/2-0.45,y:y-h/2-0.4,w:w+0.9,h:h+0.8}; };   /* LG 기호 상자(여백 0.3)보다 조금 넉넉히 */
+  const hitC=(b,R0)=>circ.some(o=>{ const qx=Math.max(Math.abs(o.x-(b.x+b.w/2))-b.w/2,0), qy=Math.max(Math.abs(o.y-(b.y+b.h/2))-b.h/2,0); return Math.hypot(qx,qy)<R0+0.15; });
+  const free=b=>!taken.some(o=>ovl(o,b));
+  if(outside) circ.forEach(o=>taken.push({x:o.x-R*0.5,y:o.y-R*0.5,w:R,h:R}));   /* 도넛 가운데(합계 자리)는 미리 비워 둔다 */
+  rows.forEach((r,i)=>{ const c=slot[i]; let a=-Math.PI/2; const outs=[]; const big=r.v.indexOf(Math.max(...r.v));   /* '(%)'는 가장 큰 조각 값 아래에 한 번 */
+    if(outside){ const dx=r.x-c.x, dy=r.y-c.y, d=Math.hypot(dx,dy)||1; svg+=`<line x1="${f2(c.x+dx/d*R)}" y1="${f2(c.y+dy/d*R)}" x2="${f2(r.x)}" y2="${f2(r.y)}" stroke="#000" stroke-width="${lw}"/><circle cx="${f2(r.x)}" cy="${f2(r.y)}" r="0.5" fill="#000"/>`; }
+    r.v.forEach((v,k)=>{ if(!(v>0)) return; const a1=a+v/r.tot*Math.PI*2; svg+=`<path d="${wedge(c.x,c.y,R,a,a1)}" fill="${fills[k]}" stroke="#000" stroke-width="${lw}"/>`;
+      if(outside){ const pct=v/r.tot*100, m=(a+a1)/2; const txt=pct.toFixed(1)+(k===big?'\n(%)':'');
+        if(pct>=7){ const hr=R*0.45; let t=txt, best=null;
+          /* 도넛 구멍과 겹치지 않는 반지름을 찾고, 두 줄이 안 들어가면 '(%)'를 빼서 한 줄로 */
+          for(const tt of k===big?[txt,pct.toFixed(1)]:[txt]){ const ln=tt.split('\n'); const lw0=Math.max(...ln.map(q=>tw(q,6,'serif'))), lh0=ln.length*6*PT*1.2;
+            for(let f=0.68;f<=0.9&&!best;f+=0.02){ const x=c.x+R*f*Math.cos(m), y=c.y+R*f*Math.sin(m); const qx=Math.max(Math.abs(x-c.x)-lw0/2,0), qy=Math.max(Math.abs(y-c.y)-lh0/2,0);
+              if(Math.hypot(qx,qy)>hr+0.15&&Math.hypot(Math.abs(x-c.x)+lw0/2,Math.abs(y-c.y)+lh0/2)<R+1.2){ best={x,y}; t=tt; } }
+            if(best) break; }
+          if(!best){ const rr=R*0.76; best={x:c.x+rr*Math.cos(m),y:c.y+rr*Math.sin(m)}; }
+          if(t!==txt) unitNote=true;
+          taken.push(boxOf(best.x,best.y,t,6)); labels.push({t:'sym',x:best.x,y:best.y,text:t,size:6,fam:'serif',box:dark(fills[k])?'halo':'none',km:'kstat'}); }
+        else if(pct>=0.5){ let pos=null;
+          for(const da of [0,0.22,-0.22,0.45,-0.45]) { for(const ro of [R+2.2,R+3.8,R+5.4]){ const mm=m+da; const x=c.x+ro*Math.cos(mm), y=c.y+ro*Math.sin(mm); const b=boxOf(x,y,pct.toFixed(1),6); if(free(b)&&!hitC(b,R)){ pos={x,y,mm,ro,b}; break; } } if(pos) break; }
+          if(!pos){ small++; a=a1; return; }
+          taken.push(pos.b); svg+=`<line x1="${f2(c.x+R*Math.cos(m))}" y1="${f2(c.y+R*Math.sin(m))}" x2="${f2(pos.x-(pos.b.w/2+0.2)*Math.cos(pos.mm))}" y2="${f2(pos.y-(pos.b.h/2+0.2)*Math.sin(pos.mm))}" stroke="#000" stroke-width="${lw}"/>`;
+          labels.push({t:'sym',x:pos.x,y:pos.y,text:pct.toFixed(1),size:6,fam:'serif',box:'none',km:'kstat'}); }
+        else small++; }
+      a=a1; });
+    if(outside){ const hr=R*0.5; svg+=`<circle cx="${f2(c.x)}" cy="${f2(c.y)}" r="${f2(hr)}" fill="#fff" stroke="#000" stroke-width="${lw}"/>`;
+      const sc=scaleUnit(r.tot,ind.unit||''); let fs=5; const tw1=Math.max(tw(sc.v,fs,'serif'),tw(sc.u,fs,'serif')); if(tw1>2*hr-0.4) fs=Math.max(3.8,fs*(2*hr-0.4)/tw1);
+      taken.push(boxOf(c.x,c.y,sc.v+(sc.u?'\n'+sc.u:''),fs)); labels.push({t:'sym',x:c.x,y:c.y,text:sc.v+(sc.u?'\n'+sc.u:''),size:+fs.toFixed(2),fam:'serif',box:'none',km:'kstat'}); }
+    const pad=outside?3.4:0; boxes.push({x:c.x-R-pad,y:c.y-R-pad,w:2*R+2*pad,h:2*R+2*pad}); });
+  if(small) warn.push(`작은 조각 ${small}개는 0.5% 미만이거나 글자 자리가 없어 값을 쓰지 않았어요.`);
+  if(unitNote){ for(const l of labels) if(typeof l.text==='string') l.text=l.text.replace(/\n\(%\)$/,'');   /* 단위는 범례 제목 한 곳에만 */
+    legend.title='(단위: %)'; legend.sig=JSON.stringify(['box',legend.title,legend.rows.map(r=>r.fill+r.label)]); }   /* 원이 작아 '(%)'를 못 넣으면 범례 제목에 단위를 단다 */
+  return {fill:{},warn,sym:{svg,labels,boxes,ext},legend};
+}
+
 /* ───────── 바탕 지도(패널 나란히) ───────── */
 const GAP=4, TITLE_H=6.2;
 function base(doc){
+  MST=Object.assign({serif:'hysm',gothic:'hyjg',latin:'times',size:10,lw:0.15},doc.style||{});
   const panels=(doc.panels&&doc.panels.length?doc.panels:[{}]).slice(0,3);
   const out=[]; const warn=[]; let x=0, H=0; const parts=[];
   for(let i=0;i<panels.length;i++){
     const P=panels[i]; const map=Object.assign(KM.normalizeMap(doc.map),{shade:{}});
     const L=KM.layout(map); if(!L){ warn.push('지도 범위를 고르세요.'); return null; }
-    const units=unitsOf(map,L); const C=classify(P,units); warn.push(...C.warn.map(w=>panels.length>1?`${PANEL_KO[i]} ${w}`:w));
+    const units=unitsOf(map,L); const C=isSym(P.mode)?symbolLayout(P,map,L,units):classify(P,units); warn.push(...C.warn.map(w=>panels.length>1?`${PANEL_KO[i]} ${w}`:w));
     map.shade=Object.assign({},C.fill,P.extraShade||{});
     const r=KM.render(map); if(!r) return null;
-    const y=panels.length>1||P.title?TITLE_H:0;
-    parts.push({i,x,y,w:r.w,h:r.h,L:r.L,map,C,svg:r.svg});
-    x+=r.w+GAP; H=Math.max(H,y+r.h);
+    const y=panels.length>1||P.title?TITLE_H:0; const E=(C.sym&&C.sym.ext)||{l:0,r:0,b:0};
+    const mx=x+E.l;    /* 지도 왼쪽 위: 기호 여백(왼쪽 원그래프)만큼 오른쪽으로 */
+    parts.push({i,x:mx,y,w:r.w,h:r.h,L:r.L,map,C,svg:r.svg,ox:x,ow:E.l+r.w+E.r});
+    x+=E.l+r.w+E.r+GAP; H=Math.max(H,y+r.h+Math.max(0,E.b));
   }
   const W=x-GAP;
   let svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${f2(W)}mm" height="${f2(H)}mm" viewBox="0 0 ${f2(W)} ${f2(H)}">`;
   /* 패널마다 무늬 id가 겹치지 않게 바꾼다 */
   for(const p of parts) svg+=p.svg.replace(/kmHatch/g,'kmHatch'+p.i).replace(/kmDots/g,'kmDots'+p.i).replace(/kmSkClip/g,'kmSkClip'+p.i).replace(/kmLandR?/g,m=>m+p.i)
     .replace(/^<svg /,`<svg x="${f2(p.x)}" y="${f2(p.y)}" `).replace(/ width="[\d.]+mm" height="[\d.]+mm"/,` width="${f2(p.w)}" height="${f2(p.h)}"`);
+  /* 기호(원그래프·비례 원·막대)는 지도 위에 따로 그린다(지도 기준 좌표 → 쪽 좌표) */
+  for(const p of parts) if(p.C.sym&&p.C.sym.svg){ svg+=`<g transform="translate(${f2(p.x)} ${f2(p.y)})">${p.C.sym.svg}</g>`;
+    p.C.sym.labels=p.C.sym.labels.map(l=>Object.assign({},l,{x:l.x+p.x,y:l.y+p.y})); p.C.sym.boxes=p.C.sym.boxes.map(b=>({x:b.x+p.x,y:b.y+p.y,w:b.w,h:b.h})); }
   svg+='</svg>';
   return {svg,w:W,h:H,parts,warn};
 }
@@ -128,6 +233,8 @@ const LEG_PT=9;
 function legendSize(lg){
   const fs=LEG_PT*PT, row=fs*1.55, sw=fs*1.9, sh=fs*1.05, pad=1.2;
   if(lg.kind==='ordinal'){ const n=lg.tones.length; const lab=tw('높음',LEG_PT); return {w:pad*2+sw+1.2+lab, h:pad*2+n*sh, fs,sw,sh,row,pad}; }
+  if(lg.kind==='bubble'){ const R0=lg.rads[0]; const vw=Math.max(...lg.vals.map(v=>tw(fmt(v),LEG_PT))); const t=tw(lg.title,LEG_PT);
+    return {w:Math.max(pad*2+2*R0+1.6+vw,pad*2+t), h:pad*2+row+Math.max(2*R0,lg.vals.length*fs*1.12)+0.6, fs,sw,sh,row,pad,R0,vw}; }
   const tw0=Math.max(...lg.rows.map(r=>tw(r.label,LEG_PT)), lg.title?tw(lg.title,LEG_PT)-sw-1.2:0);
   return {w:pad*2+sw+1.2+tw0, h:pad*2+(lg.title?row:0)+lg.rows.length*row-(row-sh)*0.4, fs,sw,sh,row,pad};
 }
@@ -141,6 +248,16 @@ function legendItems(lg,x,y){
     it.push({t:'text',x:tx,y:y0-0.1,text:'높음',size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});
     it.push({t:'text',x:tx,y:bot-z.fs*1.05,text:'낮음',size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});
     const ax=tx+tw('높음',LEG_PT)/2-0.15; it.push({t:'arrow',x1:ax,y1:y0+z.fs*1.35,x2:ax,y2:bot-z.fs*1.25,lw:0.3,head:'both',dash:'solid',bend:0,km:'kstat'});
+    return it;
+  }
+  if(lg.kind==='bubble'){
+    it.push({t:'text',x:x+z.pad,y:y+z.pad,text:lg.title,size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});
+    const cx=x+z.pad+z.R0, base=y+z.pad+z.row+2*z.R0+0.2, xe=cx+z.R0+1.2;
+    let ty=-1e9;   /* 값 글자는 위에서부터, 서로 겹치지 않게 아래로 민다 */
+    lg.rads.forEach((r,i)=>{ const cy=base-r; it.push({t:'ell',cx,cy,rx:r,ry:r,dash:'solid',lw:0.15,fill:i===0?'white':'none',km:'kstat'});
+      ty=Math.max(base-2*r-z.fs/2,ty+z.fs*1.12); const ly=ty+z.fs/2;
+      it.push({t:'line',x1:cx,y1:base-2*r,x2:xe,y2:ly,lw:0.1,dash:'dash',km:'kstat'});
+      it.push({t:'text',x:xe+0.4,y:ty,text:fmt(lg.vals[i]),size:LEG_PT,fam:'serif',align:'left',box:'none',km:'kstat'}); });
     return it;
   }
   let yy=y+z.pad;
@@ -168,6 +285,8 @@ function autoItems(doc,B){
     occ.push({x:p.x+Math.min(...xs)-0.5,y:p.y+Math.min(...ys)-0.5,w:Math.max(...xs)-Math.min(...xs)+1,h:Math.max(...ys)-Math.min(...ys)+1}); sbBot=Math.max(sbBot,p.y+Math.max(...ys)+0.6);
     if(p.L.ubox) occ.push(Object.assign({},KM.boxOf(p.L,p.L.ubox),{x:KM.boxOf(p.L,p.L.ubox).x+p.x,y:KM.boxOf(p.L,p.L.ubox).y+p.y}));
     if(p.L.dbox){ const b=KM.boxOf(p.L,p.L.dbox); occ.push({x:b.x+p.x,y:b.y+p.y,w:b.w,h:b.h}); } }
+  /* 기호 글자(조각 비율·합계)와 기호 자리 */
+  for(const p of B.parts) if(p.C.sym){ items.push(...p.C.sym.labels); occ.push(...p.C.sym.boxes); }
   /* 범례: 모든 패널의 범례 꼴이 같으면 하나, 다르면 패널마다 */
   const lgs=B.parts.map(p=>p.C.legend);
   const same=lgs.every(l=>l&&lgs[0]&&l.sig===lgs[0].sig);
@@ -190,6 +309,9 @@ function autoItems(doc,B){
   const F=Object.assign({show:true,notes:[],verNote:true},doc.foot||{});
   if(F.show){ const fpt=9, fs=fpt*PT, lh=fs*1.45; let y=H+1.0;
     const notes=(F.notes||[]).filter(Boolean).slice(); const ver=(doc.map&&doc.map.ver)||'b';
+    /* 지표 각주(예: 2차 산업의 범위)와 막대 설명은 자동으로 */
+    for(const p of B.parts){ const e=entry((doc.panels[p.i]||{}).key); if(e&&e.footnote&&isSym((doc.panels[p.i]||{}).mode)&&!notes.includes(e.footnote)) notes.push(e.footnote);
+      const lg=p.C.legend; if(lg&&lg.note&&!notes.includes(lg.note)) notes.push(lg.note); }
     if(F.verNote) notes.push(VER_NOTE[ver]||'');
     const inds=B.parts.map(p=>entry((doc.panels[p.i]||{}).key)).filter(Boolean);
     const years=[...new Set(inds.map(e=>e.year).filter(Boolean))]; const srcs=[...new Set(inds.map(e=>e.src).filter(Boolean))];
@@ -209,5 +331,5 @@ function autoItems(doc,B){
 function compose(doc){ const B=base(doc); if(!B) return null; const A=autoItems(doc,B); return {base:B,items:A.items,w:A.w,h:A.h,warn:B.warn}; }
 function freshPanel(key){ return {key:key||'',mode:'topbottom',n:5,classes:null,breaks:null,title:null}; }
 
-return {setStat,stat,entry,valueOf,unitsOf,classify,base,autoItems,compose,niceBreaks,niceRound,freshPanel,GRAY,PANEL_KO,textW,legendSize};
+return {setStat,stat,entry,valueOf,unitsOf,classify,symbolLayout,base,autoItems,compose,niceBreaks,niceRound,freshPanel,GRAY,PANEL_KO,PART_FILL,SYM_MODES,textW,legendSize};
 })();
