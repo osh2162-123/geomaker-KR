@@ -6,7 +6,7 @@
 const SM=(function(){
 'use strict';
 let S=null;
-function setStat(d){ S=d||null; }
+function setStat(d){ S=d||null; if(S&&S.ind) for(const [k,e] of Object.entries(S.ind)) if(e&&!e.id) e.id=k; }
 function stat(){ return S; }
 const f2=v=>Math.round(v*100)/100;
 const PT=0.3528;                       /* 1pt = 0.3528 mm */
@@ -23,7 +23,15 @@ const GRAY={
 function entry(key){ return S&&S.ind&&S.ind[key]||null; }
 /* 지도 경계 기준이 b(2026년 7월)면 통합 코드 → a 코드로 거꾸로 찾는다 */
 function b2a(){ const m={}; const a2b=(S&&S.a2b)||{}; for(const [a,b] of Object.entries(a2b)) m[b]=a; return m; }
-function valueOf(ind,code,vals){ const V=vals||ind.vals||{}; if(V[code]!=null) return +V[code]; const r=b2a()[code]; return r!=null&&V[r]!=null?+V[r]:null; }
+/* 2026년 7월 기준 시·도 '12'(전남광주통합특별시): 자료는 광주 29·전남 46으로 따로 있다. 더할 수 있는 지표(인원·금액·면적·용량·조각)만 합친다 */
+const SUMMABLE=new Set(['population','grdp','mfg_shipment','mfg_workers','paddy_area','power_capacity']);
+const canSum=ind=>!!ind&&(SUMMABLE.has(ind.id)||Array.isArray(ind.parts));
+const MERGED={'12':['29','46']};
+function mergedRaw(ind,code,V){ const src=MERGED[code]; if(!src||!canSum(ind)) return null; const xs=src.map(c=>V[c]); if(xs.some(x=>x==null)) return null;
+  if(xs.every(Array.isArray)) return xs[0].map((_,i)=>xs.reduce((a,x)=>a+(+x[i]>0?+x[i]:0),0)); if(xs.some(Array.isArray)) return null; return xs.reduce((a,x)=>a+(+x),0); }
+function valueOf(ind,code,vals){ const V=vals||ind.vals||{}; if(V[code]!=null) return +V[code]; const r=b2a()[code]; if(r!=null&&V[r]!=null) return +V[r]; const m=mergedRaw(ind,code,V); return m!=null&&!Array.isArray(m)?m:null; }
+/* 합칠 수 없는 비율 지표를 전남광주 통합 시·도 지도에 쓰면 알린다 */
+function mergedWarn(ind,units,vals){ const V=vals||(ind&&ind.vals)||{}; return units.some(u=>MERGED[u.code]&&V[u.code]==null&&!canSum(ind))?['전남광주통합특별시는 비율 지표를 광주·전남에서 합칠 수 없어 비워 두었어요. 따로 보려면 바탕 지도의 경계 기준을 2026년 4월로 바꾸세요.']:[]; }
 
 /* 지도 범위 안의 단위(칠하기 대상) */
 function unitsOf(map,L){
@@ -97,7 +105,7 @@ const PART_FILL=['#ffffff','#d9d9d9','#9e9e9e','#5e5e5e','#2b2b2b','#bdbdbd'];
 const dark=f=>parseInt(f.slice(1,3),16)<0x80;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function spotOfUnit(spots,u,level){ return spots.find(s=>s.p&&(level==='sido'?s.p.k==='sido'&&s.p.c===u.code:s.p.k==='sgg'&&s.p.c===u.code)); }
-function partsOf(ind,code,vals){ const V=vals||ind.vals||{}; let a=V[code]; if(a==null){ const r=b2a()[code]; if(r!=null) a=V[r]; }
+function partsOf(ind,code,vals){ const V=vals||ind.vals||{}; let a=V[code]; if(a==null){ const r=b2a()[code]; if(r!=null) a=V[r]; } if(a==null) a=mergedRaw(ind,code,V);
   if(Array.isArray(a)) return a.map(x=>+x>0?+x:0); if(a!=null&&isFinite(+a)) return [+a]; return null; }
 /* 합계가 크면 시험지처럼 '천 톤'·'백만 명' 단위로 줄인다 */
 function scaleUnit(v,u){ const steps=/^천\s?/.test(u)?['천 ','백만 ','십억 ']:['','천 ','백만 ']; const base=u.replace(/^천\s?/,''); let k=0; while(v>=100000&&k<2){ v/=1000; k++; }
@@ -198,7 +206,7 @@ function base(doc){
   for(let i=0;i<panels.length;i++){
     const P=panels[i]; const map=Object.assign(KM.normalizeMap(doc.map),{shade:{}});
     const L=KM.layout(map); if(!L){ warn.push('지도 범위를 고르세요.'); return null; }
-    const units=unitsOf(map,L); const C=isSym(P.mode)?symbolLayout(P,map,L,units):classify(P,units); warn.push(...C.warn.map(w=>panels.length>1?`${PANEL_KO[i]} ${w}`:w));
+    const units=unitsOf(map,L); const C=isSym(P.mode)?symbolLayout(P,map,L,units):classify(P,units); C.warn=mergedWarn(entry(P.key),units,P.vals).concat(C.warn); warn.push(...C.warn.map(w=>panels.length>1?`${PANEL_KO[i]} ${w}`:w));
     map.shade=Object.assign({},C.fill,P.extraShade||{});
     const r=KM.render(map); if(!r) return null;
     const y=panels.length>1||P.title?TITLE_H:0; const E=(C.sym&&C.sym.ext)||{l:0,r:0,b:0};
