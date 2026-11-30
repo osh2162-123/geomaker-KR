@@ -33,3 +33,9 @@ assert(!kl([],{symbols:[{kind:'bubble',cx:5,cy:5,r:3},{kind:'bubble',cx:7,cy:5,r
 assert(kl([],{leaders:[{x1:1,y1:1,x2:9,y2:9},{x1:1,y1:9,x2:9,y2:1}]}).some(i=>i.rule==='X'));
 assert(!kl([],{leaders:[{x1:1,y1:1,x2:9,y2:1},{x1:1,y1:9,x2:9,y2:9}]}).some(i=>i.rule==='X'));
 console.log('kstat selftest: 8 cases passed');
+const ilabel={x:4,y:4,w:2,h:2,line:0,mode:'inline'};
+assert(kl([],{iso:{lines:[[[0,5],[10,5]]],labels:[ilabel]}}).some(i=>i.rule==='I'));
+assert(kl([],{iso:{lines:[[[0,4.1],[10,4.1]]],labels:[{...ilabel,line:1}]}}).some(i=>i.rule==='I'));
+assert(!kl([],{iso:{lines:[[[0,5],[3.9,5]],[[6.1,5],[10,5]]],owners:[0,0],labels:[ilabel]}}).some(i=>i.rule==='I'));
+assert(!kl([],{iso:{lines:[[[0,5],[4.3,5]]],labels:[{...ilabel,mode:'end'}]}}).some(i=>i.rule==='I'));
+console.log('contour selftest: 4 cases passed');

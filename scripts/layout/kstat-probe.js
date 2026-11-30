@@ -8,6 +8,16 @@ const inside=(a,b)=>a.x>=b.x-EPS&&a.y>=b.y-EPS&&a.x+a.w<=b.x+b.w+EPS&&a.y+a.h<=b
 const cross=(a,b)=>{ const dx=a.x2-a.x1,dy=a.y2-a.y1,ex=b.x2-b.x1,ey=b.y2-b.y1,d=dx*ey-dy*ex; if(Math.abs(d)<1e-10)return false;
   const t=((b.x1-a.x1)*ey-(b.y1-a.y1)*ex)/d,u=((b.x1-a.x1)*dy-(b.y1-a.y1)*dx)/d;return t>EPS/Math.max(1,Math.hypot(dx,dy))&&t<1-EPS/Math.max(1,Math.hypot(dx,dy))&&u>0&&u<1; };
 const edges=b=>[{x1:b.x,y1:b.y,x2:b.x+b.w,y2:b.y},{x1:b.x+b.w,y1:b.y,x2:b.x+b.w,y2:b.y+b.h},{x1:b.x+b.w,y1:b.y+b.h,x2:b.x,y2:b.y+b.h},{x1:b.x,y1:b.y+b.h,x2:b.x,y2:b.y}];
+function segmentRange(a,b,rect){
+  let lo=0,hi=1;
+  for(const [start,delta,min,max] of [[a[0],b[0]-a[0],rect.x,rect.x+rect.w],[a[1],b[1]-a[1],rect.y,rect.y+rect.h]]){
+    if(Math.abs(delta)<1e-12){if(start<min||start>max)return null;continue;}
+    const t0=(min-start)/delta,t1=(max-start)/delta;
+    lo=Math.max(lo,Math.min(t0,t1));hi=Math.min(hi,Math.max(t0,t1));
+    if(lo>hi)return null;
+  }
+  return [lo,hi];
+}
 function lint(texts,g){
   const issues=[];const add=(rule,a,b)=>issues.push({rule,a:a.name||a.kind||'item',b:b&&(b.name||b.kind)||'',boxA:box(a),boxB:b?box(b):null});
   for(let i=0;i<texts.length;i++)for(let j=i+1;j<texts.length;j++){const a=texts[i],b=texts[j];if(overlap(a,b))add('T',a,b);
@@ -25,6 +35,20 @@ function lint(texts,g){
   const lineBoxes=lines.map(l=>({x:Math.min(l.x1,l.x2),y:Math.min(l.y1,l.y2),w:Math.abs(l.x2-l.x1),h:Math.abs(l.y2-l.y1)}));
   for(const a of [...texts,...legends,...symbols.map(box),...(g.scale||[]),...(g.boxes||[]),...lineBoxes,...(g.dots||[]).map(d=>({...d,w:0,h:0}))])if(!inside(box(a),page))add('O',a);
   for(const t of texts)for(const b of [...(g.scale||[]),...(g.boxes||[])])if(overlap(t,b)&&!inside(t,b))add('B',t,b);
+  const iso=g.iso||{};
+  for(const label of iso.labels||[])for(const [index,points] of (iso.lines||[]).entries()){
+    for(let j=1;j<points.length;j++){
+      const a=points[j-1],b=points[j],range=segmentRange(a,b,label);if(!range)continue;
+      const owner=iso.owners?iso.owners[index]:index;
+      if(owner===label.line&&label.mode==='end'){
+        const ownerLines=iso.lines.filter((_,i)=>(iso.owners?iso.owners[i]:i)===owner);
+        const endpoints=[ownerLines[0][0],ownerLines.at(-1).at(-1)];
+        const near=end=>range.every(t=>Math.hypot(a[0]+(b[0]-a[0])*t-end[0],a[1]+(b[1]-a[1])*t-end[1])<=0.6+EPS);
+        if(endpoints.some(near))continue;
+      }
+      add('I',label,{x:Math.min(a[0],b[0]),y:Math.min(a[1],b[1]),w:Math.abs(a[0]-b[0]),h:Math.abs(a[1]-b[1])});break;
+    }
+  }
   return issues;
 }
 root.__KSTAT={lint};
@@ -43,7 +67,7 @@ async function run(sc){
   texts.push(...(r.geom.isoTexts||[]));
   if(isIso){d.base={kind:'svg',svg:r.base.svg,x:0,y:0,w:r.base.w,h:r.base.h};d.items=r.items.map(i=>LG.makeItem(i.t,i));}
   const issues=lint(texts,r.geom);const svg=LG.svgString(d,{inline:true}).replace(/data-id="[^"]*"/g,'');
-  root.__kstatLast={d,r,issues};return {ok:true,issues,svgHash:await hash(svg),W:r.w,H:r.h,geom:r.geom,panels:d.panels.map(p=>({key:p.key,mode:p.mode})),map:d.map};
+  root.__kstatLast={d,r,issues};return {ok:true,issues,svgHash:await hash(svg),W:r.w,H:r.h,geom:r.geom,warnings:r.warn,panels:d.panels.map(p=>({key:p.key,mode:p.mode})),map:d.map};
 }
 async function snapshot(){const d=root.__kstatLast?.d;if(!d)return null;const b=await LG.renderPng(d,200);return await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result);r.readAsDataURL(b);});}
 Object.assign(root.__KSTAT,{run,snapshot});
