@@ -491,9 +491,27 @@ function isoLabelCrosses(rect,owner,mode,lines){
   }
   return false;
 }
+const isoMainlands=new WeakMap();
+function isoMainlandContains(L,point){
+  let ring=isoMainlands.get(L.g);
+  if(!ring){
+    const merged=topojson.merge(L.g.t,L.g.obj.geometries.filter(g=>g.p.s!=='NK'));
+    const rings=merged.type==='Polygon'?[merged.coordinates[0]]:merged.coordinates.map(p=>p[0]);
+    const area=r=>Math.abs(r.reduce((sum,p,i)=>{const q=r[(i+1)%r.length];return sum+p[0]*q[1]-q[0]*p[1];},0));
+    ring=rings.reduce((best,r)=>!best||area(r)>area(best)?r:best,null);
+    isoMainlands.set(L.g,ring);
+  }
+  const p=KM.inv(L,...point);let inside=false;
+  for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+    const a=ring[i],b=ring[j];
+    if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])inside=!inside;
+  }
+  return inside;
+}
 function isoLayout(P,map,L){
   const model=isoContours(P),lines=[],labels=[],taken=[];
   const labelCounts=new Map();
+  const audit={sources:[],seaGaps:[],discarded:[],inlineGaps:[],unexpectedLandGaps:[],retainedShortMainland:[],degenerate:[]};
   let svg='';
   const land=p=>KM.featuresAt(L,p[0],p[1]).length>0;
   const boxOffsets=Array.from({length:11},(_,i)=>i/10-0.5);
@@ -502,26 +520,43 @@ function isoLayout(P,map,L){
   const d=new Date(Date.UTC(2001,0,Math.round(v)));
   return (d.getUTCMonth()+1)+'.'+d.getUTCDate();};
   for(const [contour,line] of model.lines.entries()){
-    const page=line.coords.map(([lon,lat])=>KM.toPage(L,...stationXY(lat,lon))),runs=[];
-    let run=[];
-    const flush=()=>{if(run.length>1)runs.push(run);run=[];};
+    const page=line.coords.map(([lon,lat])=>KM.toPage(L,...stationXY(lat,lon)));
+    const source={contour,value:line.value,points:[],land:[],disposition:[]},runs=[];
     for(let i=1;i<page.length;i++){
       const a=page[i-1],b=page[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/0.15));
       for(let k=0;k<=n;k++){
-        const p=[a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n];
-        if(land(p))run.push(p);else flush();
+        const p=[a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n],previous=source.points.at(-1);
+        if(previous&&Math.hypot(previous[0]-p[0],previous[1]-p[1])<1e-9)continue;
+        const index=source.points.length,inside=land(p);
+        source.points.push(p);source.land.push(inside);source.disposition.push('unknown');
+        let run=runs.at(-1);
+        if(!run||run.inside!==inside){run={inside,indices:[]};runs.push(run);}
+        run.indices.push(index);
       }
     }
-    flush();
-    const first=runs[0],last=runs.at(-1);
     const closed=Math.hypot(line.coords[0][0]-line.coords.at(-1)[0],line.coords[0][1]-line.coords.at(-1)[1])<1e-5;
-    if(closed&&runs.length>1&&Math.hypot(first[0][0]-last.at(-1)[0],first[0][1]-last.at(-1)[1])<0.05){
-      runs[0]=last.concat(first.slice(1));runs.pop();
+    if(closed&&runs.length>1&&runs[0].inside===runs.at(-1).inside){
+      runs[0].indices=runs.at(-1).indices.concat(runs[0].indices);runs.pop();
     }
-    for(const points of runs){
+    for(const run of runs){
+      const points=run.indices.map(i=>source.points[i]);
       const length=points.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p[0]-points[i][0],p[1]-points[i][1]),0);
-      if(length>=L.w*0.03)lines.push({value:line.value,points,contour});
+      const record={contour,value:line.value,points,length};
+      let disposition;
+      if(!run.inside){audit.seaGaps.push(record);disposition='sea';}
+      else if(length<1e-8){audit.degenerate.push(record);disposition='zero-length';}
+      else{
+        const mainland=points.some(p=>isoMainlandContains(L,p)),short=length<L.w*0.03;
+        if(short&&!mainland){audit.discarded.push({...record,mainland:false});disposition='short-island';}
+        else{
+          lines.push({value:line.value,points,contour});
+          disposition='drawn';
+          if(short)audit.retainedShortMainland.push({...record,mainland:true});
+        }
+      }
+      for(const index of run.indices)source.disposition[index]=disposition;
     }
+    audit.sources.push(source);
   }
   for(const [lineId,line] of lines.entries()){
   const ps=line.points;
@@ -565,6 +600,7 @@ function isoLayout(P,map,L){
       const a=ps[i-1],b=ps[i],range=gapBox?isoSegmentRange(a,b,gapBox):null;
       if(!range){append(a,b);continue;}
       const at=t=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+      if(range[1]>range[0])audit.inlineGaps.push({contour:line.contour,value:line.value,line:lineId,points:[at(range[0]),at(range[1])],mode:labelBox.mode});
       if(range[0]>0)append(a,at(range[0]));
       last=null;
       if(range[1]<1)append(at(range[1]),b);
@@ -572,7 +608,7 @@ function isoLayout(P,map,L){
     svg+=`<path d="${d}" fill="none" stroke="#000" stroke-width="0.15"/>`;
   }
   for(const l of labels)svg+=`<text x="${f2(l.x+l.w/2)}" y="${f2(l.y+l.h/2)}" text-anchor="middle" dominant-baseline="central" font-family="serif" font-size="${7*PT}" transform="rotate(${f2(l.angle)} ${f2(l.x+l.w/2)} ${f2(l.y+l.h/2)})">${l.text}</text>`;
-  return {fill:{},legend:null,warn:model.warn,iso:{svg,lines,labels,model}};
+  return {fill:{},legend:null,warn:model.warn,iso:{svg,lines,labels,model,audit}};
 }
 
 /* ───────── 바탕 지도(패널 나란히) ───────── */
