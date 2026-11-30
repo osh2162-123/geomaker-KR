@@ -188,7 +188,8 @@ function drawSymbolLayout(P,map,L,units){
     const shares=rows.map(r=>r.v.map(x=>x/r.tot*100)); const smax=Math.max(...shares.flat());
     const n=parts.length;
     const groups=rows.map((r,k)=>{
-      const scale=P._barScales?.[k]||1,bw=1.1*scale,gap=0.2*scale,hb=Math.max(4,clamp(W*0.09,4,7)*scale);
+      const scale=P._barScales?.[k]||1,ratio=7/clamp(W*0.09,4,7);
+      const bw=1.1*ratio*scale,gap=0.2*ratio*scale,hb=7*scale;
       const center=P._barSlots?.[k]||{x:r.x,y:r.y};
       return {center,bw,gap,hb,tw:n*bw+(n-1)*gap,moved:Math.hypot(center.x-r.x,center.y-r.y)>0.05};
     });
@@ -600,7 +601,11 @@ function isoLayout(P,map,L){
       const a=ps[i-1],b=ps[i],range=gapBox?isoSegmentRange(a,b,gapBox):null;
       if(!range){append(a,b);continue;}
       const at=t=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
-      if(range[1]>range[0])audit.inlineGaps.push({contour:line.contour,value:line.value,line:lineId,points:[at(range[0]),at(range[1])],mode:labelBox.mode});
+      if(range[1]>range[0]){
+        const start=at(range[0]),end=at(range[1]),previous=audit.inlineGaps.at(-1);
+        if(previous&&previous.line===lineId&&Math.hypot(previous.points.at(-1)[0]-start[0],previous.points.at(-1)[1]-start[1])<1e-8)previous.points.push(end);
+        else audit.inlineGaps.push({contour:line.contour,value:line.value,line:lineId,points:[start,end],mode:labelBox.mode});
+      }
       if(range[0]>0)append(a,at(range[0]));
       last=null;
       if(range[1]<1)append(at(range[1]),b);
