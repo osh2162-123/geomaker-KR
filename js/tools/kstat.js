@@ -54,8 +54,12 @@ function cleanPanel(p){
   const r=Math.round(+p.rank); if(r>=1&&r<=300) q.rank=r;
   q.label=typeof p.label==='string'&&p.label?p.label.slice(0,60):null;
   q.title=typeof p.title==='string'?p.title.slice(0,20):null;
-  if(p.vals&&typeof p.vals==='object'){ const v={}; for(const [k,x] of Object.entries(p.vals)){ if(!/^\d{2,5}$/.test(k)) continue;
-      if(Array.isArray(x)){ if(x.length>=1&&x.length<=12&&x.every(y=>y!==null&&y!==''&&isFinite(+y))) v[k]=x.map(Number); } else if(isFinite(+x)) v[k]=+x; }
+  /* 고친 값: 지표를 알아야 검증할 수 있다(모르면 버림). 조각 지표는 그 지표의 조각 수와 같은 숫자 배열만, 그 밖의 지표는 숫자 하나만 */
+  if(p.vals&&typeof p.vals==='object'){ const v={}; const ind=hasInd(q.key)?IND[q.key]:null; const np=ind&&Array.isArray(ind.parts)?ind.parts.length:0;
+    const num=y=>(typeof y==='number'&&isFinite(y))||(typeof y==='string'&&y.trim()!==''&&isFinite(+y));
+    for(const [k,x] of Object.entries(p.vals)){ if(!ind||!/^\d{2,5}$/.test(k)) continue;
+      if(np){ if(Array.isArray(x)&&x.length===np&&x.every(num)) v[k]=x.map(Number); }
+      else if(!Array.isArray(x)&&num(x)) v[k]=+x; }
     q.vals=Object.keys(v).length?v:null; }
   /* 지표와 방식이 맞지 않으면 맞춘다(원그래프·막대는 조각 자료가 있는 지표만) */
   if(isParts(q.key)&&!SYMS.some(m=>m[0]===q.mode)) q.mode='pie';
