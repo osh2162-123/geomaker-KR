@@ -86,3 +86,4 @@
 .t-kstat .kspicklist label{display:flex;gap:5px;align-items:center;cursor:pointer}
 .t-kstat .ksvwrap td input[type=number]{width:6em}
 .t-kstat .ksvwrap th{white-space:nowrap}
+.t-kstat #ksMetroRow[hidden]{display:none}
