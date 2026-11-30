@@ -30,7 +30,8 @@ function lint(texts,g){
   for(let i=0;i<lines.length;i++){for(const b of lines.slice(i+1))if(cross(lines[i],b))add('X',lines[i],b);
     const l=lines[i],dx=l.x2-l.x1,dy=l.y2-l.y1,dd=dx*dx+dy*dy;
     for(const s of symbols.filter(s=>s.kind==='pie')){const t=dd?((s.cx-l.x1)*dx+(s.cy-l.y1)*dy)/dd:0;
-      if(t<=0||t>=1)continue;if(Math.hypot(l.x1+t*dx-s.cx,l.y1+t*dy-s.cy)<s.r-EPS)add('X',l,s);}}
+      if(t<=0||t>=1)continue;if(Math.hypot(l.x1+t*dx-s.cx,l.y1+t*dy-s.cy)<s.r-EPS)add('X',l,s);}
+    for(const s of symbols.filter(s=>s.kind==="bars")){ const own=[[l.x1,l.y1],[l.x2,l.y2]].some(([px,py])=>px>=s.x&&px<=s.x+s.w&&py>=s.y&&py<=s.y+s.h); if(own)continue; const rg=segmentRange([l.x1,l.y1],[l.x2,l.y2],{x:s.x-0.4,y:s.y-0.4,w:s.w+0.8,h:s.h+0.8}); if(rg&&(rg[1]-rg[0])*Math.hypot(dx,dy)>EPS)add("X",l,s); }}
   const page={x:0,y:0,...g.page};
   const lineBoxes=lines.map(l=>({x:Math.min(l.x1,l.x2),y:Math.min(l.y1,l.y2),w:Math.abs(l.x2-l.x1),h:Math.abs(l.y2-l.y1)}));
   for(const a of [...texts,...legends,...symbols.map(box),...(g.scale||[]),...(g.boxes||[]),...lineBoxes,...(g.dots||[]).map(d=>({...d,w:0,h:0}))])if(!inside(box(a),page))add('O',a);

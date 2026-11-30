@@ -32,7 +32,10 @@ assert(kl([],{symbols:[{kind:'pie',cx:5,cy:5,r:3},{kind:'pie',cx:7,cy:5,r:3}]}).
 assert(!kl([],{symbols:[{kind:'bubble',cx:5,cy:5,r:3},{kind:'bubble',cx:7,cy:5,r:3}]}).some(i=>i.rule==='S'));
 assert(kl([],{leaders:[{x1:1,y1:1,x2:9,y2:9},{x1:1,y1:9,x2:9,y2:1}]}).some(i=>i.rule==='X'));
 assert(!kl([],{leaders:[{x1:1,y1:1,x2:9,y2:1},{x1:1,y1:9,x2:9,y2:9}]}).some(i=>i.rule==='X'));
-console.log('kstat selftest: 8 cases passed');
+assert(kl([],{symbols:[{kind:"bars",x:4,y:4,w:2,h:2}],leaders:[{x1:0,y1:5,x2:10,y2:5}]}).some(i=>i.rule==="X"));
+assert(!kl([],{symbols:[{kind:"bars",x:4,y:4,w:2,h:2}],leaders:[{x1:0,y1:5,x2:4.2,y2:5}]}).some(i=>i.rule==="X"));
+assert(kl([],{symbols:[{kind:"bars",x:4,y:4,w:2,h:2}],leaders:[{x1:0,y1:6.3,x2:10,y2:6.3}]}).some(i=>i.rule==="X"));
+console.log('kstat selftest: 11 cases passed');
 const ilabel={x:4,y:4,w:2,h:2,line:0,mode:'inline'};
 assert(kl([],{iso:{lines:[[[0,5],[10,5]]],labels:[ilabel]}}).some(i=>i.rule==='I'));
 assert(kl([],{iso:{lines:[[[0,4.1],[10,4.1]]],labels:[{...ilabel,line:1}]}}).some(i=>i.rule==='I'));

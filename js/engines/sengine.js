@@ -275,9 +275,11 @@ function symbolLines(sym){
 }
 function barLeaderRoute(start,end,obstacles,leaders){
   const nodes=[start,end];
-  for(const b of obstacles)for(const x of [b.x-0.15,b.x+b.w+0.15])for(const y of [b.y-0.15,b.y+b.h+0.15])nodes.push([x,y]);
+  /* 다른 막대 묶음과 0.8 mm 이상 떨어져 지나가게(0.15 mm로는 인쇄하면 닿아 보임) */
+  const GAP=0.8, grow=r=>({x:r.x-GAP,y:r.y-GAP,w:r.w+2*GAP,h:r.h+2*GAP});
+  for(const b of obstacles)for(const x of [b.x-GAP-0.1,b.x+b.w+GAP+0.1])for(const y of [b.y-GAP-0.1,b.y+b.h+GAP+0.1])nodes.push([x,y]);
   for(const l of leaders)for(const p of [[l.x1,l.y1],[l.x2,l.y2]])for(const dx of [-0.15,0.15])for(const dy of [-0.15,0.15])nodes.push([p[0]+dx,p[1]+dy]);
-  const visible=(a,b)=>!obstacles.some(rect=>isoSegmentRange(a,b,rect))&&!leaders.some(l=>symbolCross({x1:a[0],y1:a[1],x2:b[0],y2:b[1]},l));
+  const visible=(a,b)=>!obstacles.some(rect=>isoSegmentRange(a,b,grow(rect)))&&!leaders.some(l=>symbolCross({x1:a[0],y1:a[1],x2:b[0],y2:b[1]},l));
   const distances=nodes.map(()=>Infinity),previous=nodes.map(()=>-1),done=new Set();distances[0]=0;
   for(let step=0;step<nodes.length;step++){
     let current=-1;
