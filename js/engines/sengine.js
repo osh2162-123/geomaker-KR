@@ -94,7 +94,7 @@ function classify(panel,units){
     if(k<c) warn.push(`값이 고르지 않아 ${c}단계 대신 ${k}단계로 나눴어요.`);
     if(mode==='ordinal') legend={kind:'ordinal',tones:tones.slice().reverse()};
     else { const u=ind.unit?`(${ind.unit})`:''; const rws=[];
-      for(let i=k-1;i>=0;i--){ const lab=i===k-1?`${fmt(br[i-1])} 이상`:i===0?`${fmt(br[0])} 미만`:`${fmt(br[i-1])} 이상~${fmt(br[i])} 미만`; rws.push({fill:tones[i],label:lab}); }
+      for(let i=k-1;i>=0;i--){ const lab=k===1?(rows.length?`${fmt(rows[0].v)}`:'값 없음'):i===k-1?`${fmt(br[i-1])} 이상`:i===0?`${fmt(br[0])} 미만`:`${fmt(br[i-1])} 이상~${fmt(br[i])} 미만`; rws.push({fill:tones[i],label:lab}); }
       legend={kind:'box',title:`${ind.ko}${u}`,rows:rws}; }
     legend.breaks=br;
   }
@@ -120,7 +120,34 @@ function scaleUnit(v,u){ const steps=/^천\s?/.test(u)?['천 ','백만 ','십억
 function wedge(cx,cy,r,a0,a1){ if(a1-a0>=Math.PI*2-1e-6) return `M${f2(cx-r)} ${f2(cy)}a${f2(r)} ${f2(r)} 0 1 0 ${f2(2*r)} 0a${f2(r)} ${f2(r)} 0 1 0 ${f2(-2*r)} 0Z`;
   const p=a=>[cx+r*Math.cos(a),cy+r*Math.sin(a)]; const [x0,y0]=p(a0),[x1,y1]=p(a1); return `M${f2(cx)} ${f2(cy)}L${f2(x0)} ${f2(y0)}A${f2(r)} ${f2(r)} 0 ${a1-a0>Math.PI?1:0} 1 ${f2(x1)} ${f2(y1)}Z`; }
 /* panel → {sym:{svg(지도 기준 좌표), labels(LG 속성, 지도 기준), boxes, ext:{l,r,b}}, legend, warn} */
-function symbolLayout(P,map,L,units){
+function largestUnitCenter(L,u){
+  let largest=null;
+  for(const f of L.feats){
+    if(u.code.length===2?f.p.s!==u.code:f.p.c!==u.code)continue;
+    const polygons=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;
+    for(const polygon of polygons){
+      const ring=polygon[0];let twiceArea=0,x=0,y=0;
+      for(let i=1;i<ring.length;i++){const a=ring[i-1],b=ring[i],cross=a[0]*b[1]-b[0]*a[1];twiceArea+=cross;x+=(a[0]+b[0])*cross;y+=(a[1]+b[1])*cross;}
+      if(Math.abs(twiceArea)<1e-8||largest&&Math.abs(twiceArea)<=largest.area)continue;
+      largest={area:Math.abs(twiceArea),point:KM.toPage(L,x/(3*twiceArea),y/(3*twiceArea))};
+    }
+  }
+  return largest?.point||null;
+}
+function circleOverlapRatio(circles){
+  let total=0,covered=0;
+  circles.forEach((circle,i)=>{
+    let hits=0;
+    for(let ring=0;ring<10;ring++)for(let angle=0;angle<20;angle++){
+      const radius=circle.r*Math.sqrt((ring+0.5)/10),theta=(angle+ring*0.381966)*Math.PI/10;
+      const x=circle.x+radius*Math.cos(theta),y=circle.y+radius*Math.sin(theta);
+      if(circles.some((other,j)=>j!==i&&Math.hypot(x-other.x,y-other.y)<other.r))hits++;
+    }
+    const area=Math.PI*circle.r*circle.r;total+=area;covered+=area*hits/200;
+  });
+  return total?covered/total:0;
+}
+function drawSymbolLayout(P,map,L,units){
   const ind=entry(P.key); const warn=[]; const mode=P.mode;
   if(!ind) return {fill:{},legend:null,warn:[`지표를 찾지 못했어요: ${P.key||'(없음)'}`],sym:null};
   const parts=Array.isArray(ind.parts)?ind.parts:null;
@@ -137,22 +164,48 @@ function symbolLayout(P,map,L,units){
   if(mode==='bubble'){
     const vmax=Math.max(...rows.map(r=>r.tot)); const R=clamp(W*0.075,3,8);
     const rad=v=>R*Math.sqrt(v/vmax);
-    for(const r of rows.slice().sort((a,b)=>b.tot-a.tot)){ const rr=Math.max(0.35,rad(r.tot)); svg+=`<circle cx="${f2(r.x)}" cy="${f2(r.y)}" r="${f2(rr)}" fill="#c8c8c8" stroke="#000" stroke-width="${lw}"/>`; boxes.push({x:r.x-rr,y:r.y-rr,w:2*rr,h:2*rr}); }
+    const moved=[],circles=[];
+    for(const r of rows.slice().sort((a,b)=>b.tot-a.tot)){
+      const rr=Math.max(0.35,rad(r.tot));let x=r.x,y=r.y;
+      if(x<0||x>W||y<0||y>H){
+        const point=largestUnitCenter(L,r.u);if(point)[x,y]=point;
+        const cx=clamp(x,rr+0.2,W-rr-0.2),cy=clamp(y,rr+0.2,H-rr-0.2);
+        if(cx!==x||cy!==y){const dx=x-cx,dy=y-cy,d=Math.hypot(dx,dy)||1;svg+=`<line x1="${f2(cx)}" y1="${f2(cy)}" x2="${f2(cx+dx/d*Math.min(2,d))}" y2="${f2(cy+dy/d*Math.min(2,d))}" stroke="#000" stroke-width="${lw}"/>`;}
+        x=cx;y=cy;moved.push({name:r.u.name,from:[r.x,r.y],to:[x,y]});
+      }
+      svg+=`<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(rr)}" fill="#c8c8c8" stroke="#000" stroke-width="${lw}"/>`;
+      boxes.push({x:x-rr,y:y-rr,w:2*rr,h:2*rr});circles.push({x,y,r:rr});
+    }
+    const overlapRatio=circleOverlapRatio(circles);
+    if(overlapRatio>0.4)warn.push('원이 많이 겹쳐요. 구 합치기나 시·도 단위로 그리면 더 잘 보여요.');
     const vs=[niceRound(vmax),niceRound(vmax/5),niceRound(vmax/25)].filter((v,i,a)=>v>0&&a.indexOf(v)===i);
     const u=ind.unit?`(${ind.unit})`:'';
-    return {fill:{},warn,sym:{svg,labels,boxes,ext},legend:{kind:'bubble',title:`${ind.ko}${u}`,vals:vs,rads:vs.map(rad),sig:'bubble'+ind.ko+vs.join()}};
+    return {fill:{},warn,sym:{svg,labels,boxes,ext,moved,overlapRatio},legend:{kind:'bubble',title:`${ind.ko}${u}`,vals:vs,rads:vs.map(rad),sig:'bubble'+ind.ko+vs.join()}};
   }
   const legend={kind:'box',rows:(parts||[]).map((n,i)=>({fill:fills[i],label:n}))};
   legend.sig=JSON.stringify(['box','',legend.rows.map(r=>r.fill+r.label)]);
   if(mode==='bars'){
     const shares=rows.map(r=>r.v.map(x=>x/r.tot*100)); const smax=Math.max(...shares.flat());
-    const bw=1.1, gap=0.2, hb=clamp(W*0.09,4,7); const n=parts.length; const tw0=n*bw+(n-1)*gap;
-    rows.forEach((r,k)=>{ const x0=r.x-tw0/2, base=r.y+hb/2;
-      shares[k].forEach((sv,i)=>{ const h=Math.max(0.15,hb*sv/smax); svg+=`<rect x="${f2(x0+i*(bw+gap))}" y="${f2(base-h)}" width="${f2(bw)}" height="${f2(h)}" fill="${fills[i]}" stroke="#000" stroke-width="${lw}"/>`; });
-      svg+=`<line x1="${f2(x0-0.4)}" y1="${f2(base)}" x2="${f2(x0+tw0+0.4)}" y2="${f2(base)}" stroke="#000" stroke-width="0.18"/>`;
-      boxes.push({x:x0-0.4,y:base-hb,w:tw0+0.8,h:hb}); });
+    const n=parts.length;
+    const groups=rows.map((r,k)=>{
+      const scale=P._barScales?.[k]||1,ratio=7/clamp(W*0.09,4,7);
+      const bw=1.1*ratio*scale,gap=0.2*ratio*scale,hb=7*scale;
+      const center=P._barSlots?.[k]||{x:r.x,y:r.y};
+      return {center,bw,gap,hb,tw:n*bw+(n-1)*gap,moved:Math.hypot(center.x-r.x,center.y-r.y)>0.05};
+    });
+    rows.forEach((r,k)=>{
+      const g=groups[k],x0=g.center.x-g.tw/2,base=g.center.y+g.hb/2;
+      if(g.moved){
+        const route=P._barRoutes?.[k]||[[g.center.x,g.center.y],[r.x,r.y]];
+        for(let j=1;j<route.length;j++)svg+=`<line class="ksleader" x1="${f2(route[j-1][0])}" y1="${f2(route[j-1][1])}" x2="${f2(route[j][0])}" y2="${f2(route[j][1])}" stroke="#000" stroke-width="${lw}"/>`;
+        svg+=`<circle cx="${f2(r.x)}" cy="${f2(r.y)}" r="0.5" fill="#000"/>`;
+      }
+      shares[k].forEach((sv,i)=>{const h=Math.max(0.15,g.hb*sv/smax);svg+=`<rect x="${f2(x0+i*(g.bw+g.gap))}" y="${f2(base-h)}" width="${f2(g.bw)}" height="${f2(h)}" fill="${fills[i]}" stroke="#000" stroke-width="${lw}"/>`;});
+      svg+=`<line x1="${f2(x0-0.4)}" y1="${f2(base)}" x2="${f2(x0+g.tw+0.4)}" y2="${f2(base)}" stroke="#000" stroke-width="0.18"/>`;
+      boxes.push({x:x0-0.4,y:base-g.hb,w:g.tw+0.8,h:g.hb});
+    });
     legend.note=`* 막대는 지역별 ${ind.ko}에서 각 항목이 차지하는 비율임.`;
-    return {fill:{},warn,sym:{svg,labels,boxes,ext},legend};
+    return {fill:{},warn,sym:{svg,labels,boxes,ext,barHeights:shares.map((values,k)=>Math.max(...values.map(v=>Math.max(0.15,groups[k].hb*v/smax)))),barScales:groups.map((_,k)=>P._barScales?.[k]||1)},legend};
   }
   /* 원그래프: 8곳 이하면 지도 밖 좌우 여백에 크게 + 지시선, 많으면 지역 위에 작게 */
   const outside=P.place==='inside'?false:P.place==='outside'?true:rows.length<=8;
@@ -166,6 +219,9 @@ function symbolLayout(P,map,L,units){
       if(g.length){ ext[sd]=2*R+lab+1.2; const last=slot[g[g.length-1].i].y; ext.b=Math.max(ext.b,last+R+lab-H); } }
     /* 쪽 기준 x로 바꾸면 왼쪽 원은 음수 → base()가 ext.l만큼 지도를 오른쪽으로 민다 */
   } else rows.forEach((r,i)=>slot[i]={x:r.x,y:r.y});
+  if(P._slots) slot.forEach((p,i)=>Object.assign(p,P._slots[i]));
+  const blockedLeaders=[];
+  if(P._avoidLeaders) rows.forEach((r,i)=>{const c=slot[i],dx=r.x-c.x,dy=r.y-c.y,d=Math.hypot(dx,dy)||1;blockedLeaders.push({x1:c.x+dx/d*R,y1:c.y+dy/d*R,x2:r.x,y2:r.y});});
   let small=0;
   let unitNote=false;
   /* 바깥 글자 자리 찾기: 이미 놓은 글자 상자, 모든 원(자기 원 포함)과 겹치지 않게 반지름·각도를 바꿔 본다 */
@@ -175,7 +231,7 @@ function symbolLayout(P,map,L,units){
   const free=b=>!taken.some(o=>ovl(o,b));
   if(outside) circ.forEach(o=>taken.push({x:o.x-R*0.5,y:o.y-R*0.5,w:R,h:R}));   /* 도넛 가운데(합계 자리)는 미리 비워 둔다 */
   rows.forEach((r,i)=>{ const c=slot[i]; let a=-Math.PI/2; const outs=[]; const big=r.v.indexOf(Math.max(...r.v));   /* '(%)'는 가장 큰 조각 값 아래에 한 번 */
-    if(outside){ const dx=r.x-c.x, dy=r.y-c.y, d=Math.hypot(dx,dy)||1; svg+=`<line x1="${f2(c.x+dx/d*R)}" y1="${f2(c.y+dy/d*R)}" x2="${f2(r.x)}" y2="${f2(r.y)}" stroke="#000" stroke-width="${lw}"/><circle cx="${f2(r.x)}" cy="${f2(r.y)}" r="0.5" fill="#000"/>`; }
+    if(outside||Math.hypot(r.x-c.x,r.y-c.y)>0.05){ const dx=r.x-c.x, dy=r.y-c.y, d=Math.hypot(dx,dy)||1; svg+=`<line x1="${f2(c.x+dx/d*R)}" y1="${f2(c.y+dy/d*R)}" x2="${f2(r.x)}" y2="${f2(r.y)}" stroke="#000" stroke-width="${lw}"/><circle cx="${f2(r.x)}" cy="${f2(r.y)}" r="0.5" fill="#000"/>`; }
     r.v.forEach((v,k)=>{ if(!(v>0)) return; const a1=a+v/r.tot*Math.PI*2; svg+=`<path d="${wedge(c.x,c.y,R,a,a1)}" fill="${fills[k]}" stroke="#000" stroke-width="${lw}"/>`;
       if(outside){ const pct=v/r.tot*100, m=(a+a1)/2; const txt=pct.toFixed(1)+(k===big?'\n(%)':'');
         if(pct>=7){ const hr=R*0.45; let t=txt, best=null;
@@ -188,7 +244,7 @@ function symbolLayout(P,map,L,units){
           if(t!==txt) unitNote=true;
           taken.push(boxOf(best.x,best.y,t,6)); labels.push({t:'sym',x:best.x,y:best.y,text:t,size:6,fam:'serif',box:dark(fills[k])?'halo':'none',km:'kstat'}); }
         else if(pct>=0.5){ let pos=null;
-          for(const da of [0,0.22,-0.22,0.45,-0.45]) { for(const ro of [R+2.2,R+3.8,R+5.4]){ const mm=m+da; const x=c.x+ro*Math.cos(mm), y=c.y+ro*Math.sin(mm); const b=boxOf(x,y,pct.toFixed(1),6); if(free(b)&&!hitC(b,R)){ pos={x,y,mm,ro,b}; break; } } if(pos) break; }
+          for(const da of [0,0.22,-0.22,0.45,-0.45]) { for(const ro of [R+2.2,R+3.8,R+5.4]){ const mm=m+da; const x=c.x+ro*Math.cos(mm), y=c.y+ro*Math.sin(mm); const b=boxOf(x,y,pct.toFixed(1),6); const line={x1:c.x+R*Math.cos(m),y1:c.y+R*Math.sin(m),x2:x-(b.w/2+0.2)*Math.cos(mm),y2:y-(b.h/2+0.2)*Math.sin(mm)}; if(free(b)&&!hitC(b,R)&&!blockedLeaders.some(l=>symbolCross(line,l))){ pos={x,y,mm,ro,b}; if(P._avoidLeaders)blockedLeaders.push(line); break; } } if(pos) break; }
           if(!pos){ small++; a=a1; return; }
           taken.push(pos.b); svg+=`<line x1="${f2(c.x+R*Math.cos(m))}" y1="${f2(c.y+R*Math.sin(m))}" x2="${f2(pos.x-(pos.b.w/2+0.2)*Math.cos(pos.mm))}" y2="${f2(pos.y-(pos.b.h/2+0.2)*Math.sin(pos.mm))}" stroke="#000" stroke-width="${lw}"/>`;
           labels.push({t:'sym',x:pos.x,y:pos.y,text:pct.toFixed(1),size:6,fam:'serif',box:'none',km:'kstat'}); }
@@ -201,7 +257,372 @@ function symbolLayout(P,map,L,units){
   if(small) warn.push(`작은 조각 ${small}개는 0.5% 미만이거나 글자 자리가 없어 값을 쓰지 않았어요.`);
   if(unitNote){ for(const l of labels) if(typeof l.text==='string') l.text=l.text.replace(/\n\(%\)$/,'');   /* 단위는 범례 제목 한 곳에만 */
     legend.title='(단위: %)'; legend.sig=JSON.stringify(['box',legend.title,legend.rows.map(r=>r.fill+r.label)]); }   /* 원이 작아 '(%)'를 못 넣으면 범례 제목에 단위를 단다 */
-  return {fill:{},warn,sym:{svg,labels,boxes,ext},legend};
+  return {fill:{},warn,sym:{svg,labels,boxes,ext,outside},legend};
+}
+
+function symbolCross(a,b){
+  const dx=a.x2-a.x1,dy=a.y2-a.y1,ex=b.x2-b.x1,ey=b.y2-b.y1,d=dx*ey-dy*ex;
+  if(Math.abs(d)<1e-10)return false;
+  const t=((b.x1-a.x1)*ey-(b.y1-a.y1)*ex)/d,u=((b.x1-a.x1)*dy-(b.y1-a.y1)*dx)/d;
+  const epsilon=0.05/Math.max(1,Math.hypot(dx,dy));
+  return t>epsilon&&t<1-epsilon&&u>0&&u<1;
+}
+function symbolLines(sym){
+  return Array.from(sym.svg.matchAll(/<line\s+([^>]+)>/g),m=>{
+    const values={};for(const a of m[1].matchAll(/(\w+)="([^"]*)"/g))values[a[1]]=a[2];
+    return {x1:+values.x1,y1:+values.y1,x2:+values.x2,y2:+values.y2};
+  });
+}
+function barLeaderRoute(start,end,obstacles,leaders){
+  const nodes=[start,end];
+  /* 다른 막대 묶음과 0.8 mm 이상 떨어져 지나가게(0.15 mm로는 인쇄하면 닿아 보임) */
+  const GAP=0.8, grow=r=>({x:r.x-GAP,y:r.y-GAP,w:r.w+2*GAP,h:r.h+2*GAP});
+  for(const b of obstacles)for(const x of [b.x-GAP-0.1,b.x+b.w+GAP+0.1])for(const y of [b.y-GAP-0.1,b.y+b.h+GAP+0.1])nodes.push([x,y]);
+  for(const l of leaders)for(const p of [[l.x1,l.y1],[l.x2,l.y2]])for(const dx of [-0.15,0.15])for(const dy of [-0.15,0.15])nodes.push([p[0]+dx,p[1]+dy]);
+  const visible=(a,b)=>!obstacles.some(rect=>isoSegmentRange(a,b,grow(rect)))&&!leaders.some(l=>symbolCross({x1:a[0],y1:a[1],x2:b[0],y2:b[1]},l));
+  const distances=nodes.map(()=>Infinity),previous=nodes.map(()=>-1),done=new Set();distances[0]=0;
+  for(let step=0;step<nodes.length;step++){
+    let current=-1;
+    for(let i=0;i<nodes.length;i++)if(!done.has(i)&&(current<0||distances[i]<distances[current]))current=i;
+    if(current<0||!Number.isFinite(distances[current]))return null;
+    if(current===1){const path=[];for(let i=1;i>=0;i=previous[i])path.unshift(nodes[i]);return path;}
+    done.add(current);
+    for(let next=0;next<nodes.length;next++){
+      if(done.has(next)||!visible(nodes[current],nodes[next]))continue;
+      const distance=distances[current]+Math.hypot(nodes[current][0]-nodes[next][0],nodes[current][1]-nodes[next][1]);
+      if(distance<distances[next]){distances[next]=distance;previous[next]=current;}
+    }
+  }
+  return null;
+}
+function symbolLayout(P,map,L,units){
+  let config=P,result=drawSymbolLayout(config,map,L,units);
+  if(!result.sym)return result;
+  const circles=sym=>sym.boxes.map(b=>({x:b.x+b.w/2,y:b.y+b.h/2,r:b.w/2-(sym.outside?3.4:0)}));
+  const collides=sym=>sym.boxes.some((a,i)=>sym.boxes.slice(i+1).some(b=>{
+    if(P.mode==='pie'){const pad=sym.outside?3.4:0;return Math.hypot(a.x+a.w/2-b.x-b.w/2,a.y+a.h/2-b.y-b.h/2)<(a.w+b.w)/2-2*pad-0.05;}
+    return Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x)>0.05&&Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y)>0.05;
+  }));
+  if(P.mode==='pie'&&collides(result.sym)){
+    const placed=[],slots=[];let fits=true;
+    for(const c of circles(result.sym)){
+      let choice=null;
+      for(const delta of [0,...Array.from({length:40},(_,i)=>[1,-1].map(sign=>sign*(i+1)*c.r)).flat()]){
+        const point={x:c.x,y:c.y+delta};
+        if(point.y<c.r||point.y>L.h-c.r||placed.some(p=>Math.hypot(p.x-point.x,p.y-point.y)<p.r+c.r+0.1))continue;
+        choice=point;break;
+      }
+      if(!choice){fits=false;break;}
+      slots.push(choice);placed.push({...choice,r:c.r});
+    }
+    config=fits?{...P,_slots:slots}:{...P,place:'outside'};
+    result=drawSymbolLayout(config,map,L,units);
+  }
+  if(P.mode==='bars'&&collides(result.sym)){
+    const overlap=(a,b)=>Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x)>0.05&&Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y)>0.05;
+    const conflicts=boxes=>{
+      const set=new Set();
+      boxes.forEach((a,i)=>boxes.slice(i+1).forEach((b,j)=>{if(overlap(a,b)){set.add(i);set.add(i+j+1);}}));
+      return set;
+    };
+    const original=result.sym.boxes.map(b=>({...b}));
+    const scales=original.map((_,i)=>conflicts(original).has(i)?0.6:1);
+    config={...P,_barScales:scales};
+    result=drawSymbolLayout(config,map,L,units);
+    const pending=conflicts(result.sym.boxes);
+    if(pending.size){
+      const fixed=result.sym.boxes.filter((_,i)=>!pending.has(i));
+      const slots=Array(original.length).fill(null),routes=Array(original.length).fill(null),leaders=[];
+      for(const index of pending){
+        const b=result.sym.boxes[index],origin=original[index],target={x:origin.x+origin.w/2,y:origin.y+origin.h/2};
+        let choice=null;
+        const candidates=[];
+        for(const side of [-1,1])for(let y=b.h/2+0.5;y<L.h-b.h/2;y+=1){const x=side<0?-b.w/2-2:L.w+b.w/2+2;candidates.push({x,y});}
+        candidates.sort((a,b)=>Math.hypot(a.x-target.x,a.y-target.y)-Math.hypot(b.x-target.x,b.y-target.y));
+        for(const point of candidates){
+          const candidate={x:point.x-b.w/2,y:point.y-b.h/2,w:b.w,h:b.h};
+          if(fixed.some(f=>overlap(f,candidate)))continue;
+          const route=barLeaderRoute([point.x,point.y],[target.x,target.y],fixed,leaders);if(!route)continue;
+          choice=point;routes[index]=route;fixed.push(candidate);
+          for(let j=1;j<route.length;j++)leaders.push({x1:route[j-1][0],y1:route[j-1][1],x2:route[j][0],y2:route[j][1]});
+          break;
+        }
+        if(choice)slots[index]=choice;
+      }
+      config={...config,_barSlots:slots,_barRoutes:routes};
+      result=drawSymbolLayout(config,map,L,units);
+    }
+  }
+  if(P.mode==='pie'){
+    const lines=symbolLines(result.sym);
+    if(lines.some((line,i)=>lines.slice(i+1).some(other=>symbolCross(line,other))))result=drawSymbolLayout({...config,_avoidLeaders:true},map,L,units);
+  }
+  const bounds=result.sym.boxes.map(b=>result.sym.outside?{x:b.x+3.4,y:b.y+3.4,w:b.w-6.8,h:b.h-6.8}:b);
+  for(const item of result.sym.labels)bounds.push(LG.bboxOf({style:MST},LG.makeItem(item.t,item)));
+  const left=Math.min(0,...bounds.map(b=>b.x)),right=Math.max(L.w,...bounds.map(b=>b.x+b.w));
+  const top=Math.min(0,...bounds.map(b=>b.y)),bottom=Math.max(L.h,...bounds.map(b=>b.y+b.h));
+  const ext=result.sym.ext;
+  if(left<-(ext.l||0)-0.05)ext.l=-left+0.1;
+  if(right>L.w+(ext.r||0)+0.05)ext.r=right-L.w+0.1;
+  if(top< -0.05)ext.t=-top+0.1;
+  if(bottom>L.h+(ext.b||0)+0.05)ext.b=bottom-L.h+0.1;
+  return result;
+}
+
+/* Synthetic/station contours. Coordinates use GRS80 / Korea 2000 unified CS. */
+function stationXY(lat,lon){
+  const a=6378137,f=1/298.257222101,e=f*(2-f),ep=e/(1-e),rad=Math.PI/180;
+  const p=lat*rad,l=(lon-127.5)*rad,s=Math.sin(p),c=Math.cos(p),t=Math.tan(p),N=a/Math.sqrt(1-e*s*s),T=t*t,C=ep*c*c,A=l*c;
+  const mer=q=>a*((1-e/4-3*e*e/64-5*e**3/256)*q-(3*e/8+3*e*e/32+45*e**3/1024)*Math.sin(2*q)+(15*e*e/256+45*e**3/1024)*Math.sin(4*q)-35*e**3/3072*Math.sin(6*q));
+  return [1000000+0.9996*N*(A+(1-T+C)*A**3/6+(5-18*T+T*T+72*C-58*ep)*A**5/120),2000000+0.9996*(mer(p)-mer(38*rad)+N*t*(A*A/2+(5-T+9*C+4*C*C)*A**4/24+(61-58*T+T*T+600*C-330*ep)*A**6/720))];
+}
+function dateValue(v){ const m=String(v).match(/^(\d{1,2})\.(\d{1,2})$/); if(!m)return null;
+  const month=+m[1],day=+m[2],d=new Date(Date.UTC(2001,month-1,day));
+  return d.getUTCMonth()===month-1&&d.getUTCDate()===day?(d-Date.UTC(2001,0,1))/86400000+1:null; }
+function isoPoints(P){return (Array.isArray(P.pts)?P.pts:[]).slice(0,500).filter(p=>p&&Number.isFinite(+p.lat)&&Number.isFinite(+p.lon)&&+p.lat>=32&&+p.lat<=40&&+p.lon>=123&&+p.lon<=133).map(p=>({lat:+p.lat,lon:+p.lon,v:P.date?dateValue(p.v):typeof p.v==='number'||typeof p.v==='string'?+p.v:NaN})).filter(p=>p.v!=null&&Number.isFinite(p.v));}
+/* Thin-plate spline in centred UTM-K kilometres, with affine side constraints. */
+const isoSurfaces=new WeakMap();
+function solveSystem(matrix){
+  const a=matrix.map(row=>row.slice()),n=a.length;
+  for(let col=0;col<n;col++){
+    let pivot=col;
+    for(let row=col+1;row<n;row++) if(Math.abs(a[row][col])>Math.abs(a[pivot][col])) pivot=row;
+    if(Math.abs(a[pivot][col])<1e-12) return null;
+    [a[col],a[pivot]]=[a[pivot],a[col]];
+    const divisor=a[col][col];
+    for(let j=col;j<=n;j++) a[col][j]/=divisor;
+    for(let row=0;row<n;row++){
+      if(row===col) continue;
+      const multiplier=a[row][col];
+      for(let j=col;j<=n;j++) a[row][j]-=multiplier*a[col][j];
+    }
+  }
+  return a.map(row=>row[n]);
+}
+function tpsSurface(pts,lambda){
+  const smoothing=Number.isFinite(lambda)&&lambda>=0?lambda:pts.length*0.01;
+  let cached=isoSurfaces.get(pts);
+  if(cached&&cached.lambda===smoothing) return cached;
+  const groups=new Map();
+  for(const p of pts){
+    const key=p.lat+','+p.lon;
+    const group=groups.get(key)||{...p,sum:0,count:0};
+    group.sum+=p.v;group.count++;groups.set(key,group);
+  }
+  const nodes=Array.from(groups.values(),p=>({xy:stationXY(p.lat,p.lon).map(v=>v/1000),v:p.sum/p.count}));
+  if(nodes.length<3) return null;
+  const n=nodes.length,origin=[0,1].map(k=>nodes.reduce((s,p)=>s+p.xy[k],0)/n);
+  for(const p of nodes) p.xy=p.xy.map((v,k)=>v-origin[k]);
+  const kernel=(x,y)=>{const r2=x*x+y*y;return r2>0?r2*Math.log(r2)/2:0;};
+  const matrix=Array.from({length:n+3},()=>Array(n+4).fill(0));
+  nodes.forEach((p,i)=>{
+    nodes.forEach((q,j)=>{matrix[i][j]=kernel(p.xy[0]-q.xy[0],p.xy[1]-q.xy[1])+(i===j?smoothing:0);});
+    const affine=[1,...p.xy];
+    affine.forEach((v,k)=>{matrix[i][n+k]=v;matrix[n+k][i]=v;});
+    matrix[i][n+3]=p.v;
+  });
+  const coefficients=solveSystem(matrix);
+  if(!coefficients) return null;
+  const evaluate=(lat,lon)=>{
+    const xy=stationXY(lat,lon).map((v,k)=>v/1000-origin[k]);
+    let value=coefficients[n]+coefficients[n+1]*xy[0]+coefficients[n+2]*xy[1];
+    nodes.forEach((p,i)=>{value+=coefficients[i]*kernel(xy[0]-p.xy[0],xy[1]-p.xy[1]);});
+    return value;
+  };
+  cached={lambda:smoothing,evaluate};isoSurfaces.set(pts,cached);
+  return cached;
+}
+function interpolate(pts,lat,lon,lambda){return tpsSurface(pts,lambda)?.evaluate(lat,lon)??null;}
+function isoContours(P){
+  const pts=isoPoints(P);
+  if(pts.length<3)return {pts,lines:[],step:1,warn:['등치선에는 유효한 지점이 3개 이상 필요해요.']};
+  const lo=Math.min(...pts.map(p=>p.v)),hi=Math.max(...pts.map(p=>p.v));
+  const step=Number.isFinite(+P.step)&&+P.step>0?+P.step:Math.max(1,niceRound((hi-lo)/6));
+  if((hi-lo)/step>200)return {pts,lines:[],step,warn:['등치선 간격을 더 크게 정해 주세요.']};
+  const nx=141,ny=131,x0=124,y0=32.5,h=0.05;
+  const surface=tpsSurface(pts,P.lambda);
+  if(!surface) return {pts,lines:[],step,warn:['지점이 한 직선에 놓여 등치선을 계산할 수 없어요.']};
+  const grid=Array.from({length:ny},(_,j)=>Array.from({length:nx},(_,i)=>surface.evaluate(y0+j*h,x0+i*h)));
+  const lines=[];
+  for(let value=Math.ceil(lo/step)*step;value<hi;value+=step){
+    const segs=[];
+    for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++){
+      const vs=[grid[j][i],grid[j][i+1],grid[j+1][i+1],grid[j+1][i]],cs=[[i,j],[i+1,j],[i+1,j+1],[i,j+1]],es=[];
+      for(let k=0;k<4;k++){
+  const n=(k+1)%4;
+  if((vs[k]>=value)===(vs[n]>=value))continue;
+  const f=(value-vs[k])/(vs[n]-vs[k]);es.push([x0+(cs[k][0]+f*(cs[n][0]-cs[k][0]))*h,y0+(cs[k][1]+f*(cs[n][1]-cs[k][1]))*h]);}
+      if(es.length===2)segs.push(es);else if(es.length===4){
+  const high=vs.reduce((a,b)=>a+b,0)/4>=value;segs.push(high?[es[0],es[3]]:[es[0],es[1]],high?[es[1],es[2]]:[es[2],es[3]]);}
+    }
+    const key=p=>p.map(v=>v.toFixed(7)).join(',');
+  const nodes=new Map();segs.forEach((s,i)=>s.forEach((p,end)=>{
+  const k=key(p);
+  if(!nodes.has(k))nodes.set(k,[]);nodes.get(k).push({i,end});}));
+    const used=new Set();
+    const walk=(i,start)=>{
+  const chain=[segs[i][start]];
+  let idx=i,end=start;while(!used.has(idx)){used.add(idx);
+  const p=segs[idx][1-end];chain.push(p);
+  const next=(nodes.get(key(p))||[]).find(n=>!used.has(n.i));
+  if(!next)break;idx=next.i;end=next.end;}return chain;};
+    for(const entries of nodes.values())if(entries.length===1&&!used.has(entries[0].i))lines.push({value,coords:walk(entries[0].i,entries[0].end)});
+    segs.forEach((s,i)=>{
+  if(!used.has(i))lines.push({value,coords:walk(i,0)});});
+  }
+  return {pts,lines,step,warn:[],grid:{values:grid,lon:x0,lat:y0,step:h},lambda:surface.lambda};
+}
+function isoSegmentRange(a,b,rect){
+  let lo=0,hi=1;
+  for(const [start,delta,min,max] of [[a[0],b[0]-a[0],rect.x,rect.x+rect.w],[a[1],b[1]-a[1],rect.y,rect.y+rect.h]]){
+    if(Math.abs(delta)<1e-12){if(start<min||start>max)return null;continue;}
+    const t0=(min-start)/delta,t1=(max-start)/delta;
+    lo=Math.max(lo,Math.min(t0,t1));hi=Math.min(hi,Math.max(t0,t1));
+    if(lo>hi)return null;
+  }
+  return [lo,hi];
+}
+function isoLabelCrosses(rect,owner,mode,lines){
+  for(const [id,line] of lines.entries()){
+    if(id===owner&&mode==='inline')continue; // The owned stroke is cut at this box.
+    const points=line.points;
+    for(let i=1;i<points.length;i++){
+      const a=points[i-1],b=points[i],range=isoSegmentRange(a,b,rect);if(!range)continue;
+      if(id===owner&&[points[0],points.at(-1)].some(end=>range.every(t=>Math.hypot(a[0]+(b[0]-a[0])*t-end[0],a[1]+(b[1]-a[1])*t-end[1])<=0.6)))continue;
+      return true;
+    }
+  }
+  return false;
+}
+const isoMainlands=new WeakMap();
+function isoMainlandContains(L,point){
+  let ring=isoMainlands.get(L.g);
+  if(!ring){
+    const merged=topojson.merge(L.g.t,L.g.obj.geometries.filter(g=>g.p.s!=='NK'));
+    const rings=merged.type==='Polygon'?[merged.coordinates[0]]:merged.coordinates.map(p=>p[0]);
+    const area=r=>Math.abs(r.reduce((sum,p,i)=>{const q=r[(i+1)%r.length];return sum+p[0]*q[1]-q[0]*p[1];},0));
+    ring=rings.reduce((best,r)=>!best||area(r)>area(best)?r:best,null);
+    isoMainlands.set(L.g,ring);
+  }
+  const p=KM.inv(L,...point);let inside=false;
+  for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+    const a=ring[i],b=ring[j];
+    if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])inside=!inside;
+  }
+  return inside;
+}
+function isoLayout(P,map,L){
+  const model=isoContours(P),lines=[],labels=[],taken=[];
+  const labelCounts=new Map();
+  const audit={sources:[],seaGaps:[],discarded:[],inlineGaps:[],unexpectedLandGaps:[],retainedShortMainland:[],degenerate:[]};
+  let svg='';
+  const land=p=>KM.featuresAt(L,p[0],p[1]).length>0;
+  const boxOffsets=Array.from({length:11},(_,i)=>i/10-0.5);
+  const label=v=>{
+  if(!P.date)return fmt(v);
+  const d=new Date(Date.UTC(2001,0,Math.round(v)));
+  return (d.getUTCMonth()+1)+'.'+d.getUTCDate();};
+  for(const [contour,line] of model.lines.entries()){
+    const page=line.coords.map(([lon,lat])=>KM.toPage(L,...stationXY(lat,lon)));
+    const source={contour,value:line.value,points:[],land:[],disposition:[]},runs=[];
+    for(let i=1;i<page.length;i++){
+      const a=page[i-1],b=page[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/0.15));
+      for(let k=0;k<=n;k++){
+        const p=[a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n],previous=source.points.at(-1);
+        if(previous&&Math.hypot(previous[0]-p[0],previous[1]-p[1])<1e-9)continue;
+        const index=source.points.length,inside=land(p);
+        source.points.push(p);source.land.push(inside);source.disposition.push('unknown');
+        let run=runs.at(-1);
+        if(!run||run.inside!==inside){run={inside,indices:[]};runs.push(run);}
+        run.indices.push(index);
+      }
+    }
+    const closed=Math.hypot(line.coords[0][0]-line.coords.at(-1)[0],line.coords[0][1]-line.coords.at(-1)[1])<1e-5;
+    if(closed&&runs.length>1&&runs[0].inside===runs.at(-1).inside){
+      runs[0].indices=runs.at(-1).indices.concat(runs[0].indices);runs.pop();
+    }
+    for(const run of runs){
+      const points=run.indices.map(i=>source.points[i]);
+      const length=points.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p[0]-points[i][0],p[1]-points[i][1]),0);
+      const record={contour,value:line.value,points,length};
+      let disposition;
+      if(!run.inside){
+        const before=run.indices[0]-1,after=run.indices.at(-1)+1;
+        const seaPoints=points.slice();
+        if(before>=0&&source.land[before])seaPoints.unshift(source.points[before]);
+        if(after<source.points.length&&source.land[after])seaPoints.push(source.points[after]);
+        const gapLength=seaPoints.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p[0]-seaPoints[i][0],p[1]-seaPoints[i][1]),0);
+        audit.seaGaps.push({...record,points:seaPoints,length:gapLength});disposition='sea';
+      }
+      else if(length<1e-8){audit.degenerate.push(record);disposition='zero-length';}
+      else{
+        const mainland=points.some(p=>isoMainlandContains(L,p)),short=length<L.w*0.03;
+        if(short&&!mainland){audit.discarded.push({...record,mainland:false});disposition='short-island';}
+        else{
+          lines.push({value:line.value,points,contour});
+          disposition='drawn';
+          if(short)audit.retainedShortMainland.push({...record,mainland:true});
+        }
+      }
+      for(const index of run.indices)source.disposition[index]=disposition;
+    }
+    audit.sources.push(source);
+  }
+  for(const [lineId,line] of lines.entries()){
+  const ps=line.points;
+  let cut=-1;
+  const text=label(line.value),w=textW(text,7)+1,h=7*PT*1.25;
+    const length=ps.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p[0]-ps[i][0],p[1]-ps[i][1]),0);
+    const count=labelCounts.get(line.value)||0;
+    const eligible=length>=L.w*0.1&&labels.length<Math.min(20,Math.floor(model.lines.length*1.5))&&(count===0||count===1&&length>=L.w*0.6);
+    const candidates=!eligible?[]:P.label==='inline'?[Math.floor(ps.length/2)]:[0,ps.length-1,Math.floor(ps.length/2)];
+    for(const idx of candidates){
+  const p=ps[idx];
+  let x=p[0],y=p[1];
+      if(P.label!=='inline'&&(idx===0||idx===ps.length-1)){
+        const q=ps[idx===0?Math.min(5,ps.length-1):Math.max(0,ps.length-6)],dx=p[0]-q[0],dy=p[1]-q[1],len=Math.hypot(dx,dy)||1;
+        const dirs=[[dx/len,dy/len],[1,0],[-1,0],[0,1],[0,-1]];
+  let sea=null;
+        for(const dist of [1.5,2.5,4,6]){
+  for(const [ux,uy] of dirs){
+  const z=[p[0]+ux*dist,p[1]+uy*dist];
+  const clear=boxOffsets.every(dx=>boxOffsets.every(dy=>!land([z[0]+dx*w,z[1]+dy*h])));
+  if(clear&&z[0]>w/2+0.5&&z[0]<L.w-w/2-0.5&&z[1]>h/2+0.5&&z[1]<L.h-h/2-0.5){sea=z;break;}}if(sea)break;}
+        if(!sea)continue;[x,y]=sea;
+      }
+      const b={x:x-w/2,y:y-h/2,w,h};
+  if(b.x<0.5||b.y<0.5||b.x+w>L.w-0.5||b.y+h>L.h-0.5||taken.some(t=>Math.hypot(t.x-x,t.y-y)<6)||isoLabelCrosses(b,lineId,P.label==='inline'?'inline':'end',lines))continue;
+      const near=ps[Math.min(ps.length-1,idx+3)]||p,prev=ps[Math.max(0,idx-3)];
+  let angle=P.label==='inline'?Math.atan2(near[1]-prev[1],near[0]-prev[0])*180/Math.PI:0;
+  if(angle>90)angle-=180;
+  if(angle< -90)angle+=180;
+      taken.push({x,y});
+      labelCounts.set(line.value,count+1);
+  labels.push({...b,text,angle,line:lineId,mode:P.label==='inline'?'inline':'end'});cut=idx;break;}
+    let d='',last=null;
+    const labelBox=cut>=0?labels.at(-1):null;
+    const gapBox=labelBox?{x:labelBox.x-0.2,y:labelBox.y-0.2,w:labelBox.w+0.4,h:labelBox.h+0.4}:null;
+    const append=(a,b)=>{
+      if(!last||Math.hypot(last[0]-a[0],last[1]-a[1])>1e-8)d+='M'+f2(a[0])+' '+f2(a[1]);
+      d+='L'+f2(b[0])+' '+f2(b[1]);last=b;
+    };
+    for(let i=1;i<ps.length;i++){
+      const a=ps[i-1],b=ps[i],range=gapBox?isoSegmentRange(a,b,gapBox):null;
+      if(!range){append(a,b);continue;}
+      const at=t=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+      if(range[1]>range[0]){
+        const start=at(range[0]),end=at(range[1]),previous=audit.inlineGaps.at(-1);
+        if(previous&&previous.line===lineId&&Math.hypot(previous.points.at(-1)[0]-start[0],previous.points.at(-1)[1]-start[1])<1e-8)previous.points.push(end);
+        else audit.inlineGaps.push({contour:line.contour,value:line.value,line:lineId,points:[start,end],mode:labelBox.mode});
+      }
+      if(range[0]>0)append(a,at(range[0]));
+      last=null;
+      if(range[1]<1)append(at(range[1]),b);
+    }
+    svg+=`<path d="${d}" fill="none" stroke="#000" stroke-width="0.15"/>`;
+  }
+  for(const l of labels)svg+=`<text x="${f2(l.x+l.w/2)}" y="${f2(l.y+l.h/2)}" text-anchor="middle" dominant-baseline="central" font-family="serif" font-size="${7*PT}" transform="rotate(${f2(l.angle)} ${f2(l.x+l.w/2)} ${f2(l.y+l.h/2)})">${l.text}</text>`;
+  return {fill:{},legend:null,warn:model.warn,iso:{svg,lines,labels,model,audit}};
 }
 
 /* ───────── 바탕 지도(패널 나란히) ───────── */
@@ -212,11 +633,16 @@ function base(doc){
   const out=[]; const warn=[]; let x=0, H=0; const parts=[];
   for(let i=0;i<panels.length;i++){
     const P=panels[i]; const map=Object.assign(KM.normalizeMap(doc.map),{shade:{}});
+    if(P.mode==='iso'){
+      map.frame=true;
+      if(P.isoBounds!==true)Object.assign(map,{level:'sido',sidoLines:false,nkdo:false,han:false,rivers:[],roads:[]});
+      else delete map.sidoLines;
+    }
     const L=KM.layout(map); if(!L){ warn.push('지도 범위를 고르세요.'); return null; }
-    const units=unitsOf(map,L); const C=isSym(P.mode)?symbolLayout(P,map,L,units):classify(P,units); C.warn=mergedWarn(entry(P.key),units,P.vals).concat(C.warn); warn.push(...C.warn.map(w=>panels.length>1?`${PANEL_KO[i]} ${w}`:w));
+    const units=unitsOf(map,L); const C=P.mode==='iso'?isoLayout(P,map,L):isSym(P.mode)?symbolLayout(P,map,L,units):classify(P,units); C.warn=mergedWarn(entry(P.key),units,P.vals).concat(C.warn); warn.push(...C.warn.map(w=>panels.length>1?`${PANEL_KO[i]} ${w}`:w));
     map.shade=Object.assign({},C.fill,P.extraShade||{});
     const r=KM.render(map); if(!r) return null;
-    const y=panels.length>1||P.title?TITLE_H:0; const E=(C.sym&&C.sym.ext)||{l:0,r:0,b:0};
+    const E=(C.sym&&C.sym.ext)||{l:0,r:0,b:0}; const y=(panels.length>1||P.title?TITLE_H:0)+(E.t||0);
     const mx=x+E.l;    /* 지도 왼쪽 위: 기호 여백(왼쪽 원그래프)만큼 오른쪽으로 */
     parts.push({i,x:mx,y,w:r.w,h:r.h,L:r.L,map,C,svg:r.svg,ox:x,ow:E.l+r.w+E.r});
     x+=E.l+r.w+E.r+GAP; H=Math.max(H,y+r.h+Math.max(0,E.b));
@@ -229,6 +655,7 @@ function base(doc){
   /* 기호(원그래프·비례 원·막대)는 지도 위에 따로 그린다(지도 기준 좌표 → 쪽 좌표) */
   for(const p of parts) if(p.C.sym&&p.C.sym.svg){ svg+=`<g transform="translate(${f2(p.x)} ${f2(p.y)})">${p.C.sym.svg}</g>`;
     p.C.sym.labels=p.C.sym.labels.map(l=>Object.assign({},l,{x:l.x+p.x,y:l.y+p.y})); p.C.sym.boxes=p.C.sym.boxes.map(b=>({x:b.x+p.x,y:b.y+p.y,w:b.w,h:b.h})); }
+  for(const p of parts) if(p.C.iso){ const land=p.svg.match(/<path d="([^"]*)" fill="#fff" stroke="none"/);if(land)svg+=`<defs><clipPath id="isoLand${p.i}"><path d="${land[1]}"/></clipPath></defs><g transform="translate(${f2(p.x)} ${f2(p.y)})"><g clip-path="url(#isoLand${p.i})">${p.C.iso.svg.replace(/<text[\s\S]*?<\/text>/g,'')}</g>${(p.C.iso.svg.match(/<text[\s\S]*?<\/text>/g)||[]).join('')}</g>`; }
   svg+='</svg>';
   return {svg,w:W,h:H,parts,warn};
 }
@@ -338,8 +765,40 @@ function autoItems(doc,B){
 }
 
 /* 한 번에: 바탕 + 항목 */
-function compose(doc){ const B=base(doc); if(!B) return null; const A=autoItems(doc,B); return {base:B,items:A.items,w:A.w,h:A.h,warn:B.warn}; }
+function geometry(doc,B,A){
+  const geom={page:{w:A.w,h:A.h},panels:[],legends:[],scale:[],boxes:[],symbols:[],dots:[],leaders:[],isoTexts:[],iso:{lines:[],owners:[],labels:[]},movedCircles:[],symbolExpansion:[],barHeights:[],barScales:[],overlapRatios:[]};
+  for(const p of B.parts){
+    geom.panels.push({x:p.x,y:p.y,w:p.w,h:p.h});
+    if(p.C.iso){
+      const ownerOffset=geom.iso.owners.length?Math.max(...geom.iso.owners)+1:0;
+      const labels=p.C.iso.labels.map(l=>({...l,x:l.x+p.x,y:l.y+p.y,name:l.text,line:l.line+ownerOffset}));
+      geom.isoTexts.push(...labels);geom.iso.labels.push(...labels);
+      Array.from(p.C.iso.svg.matchAll(/<path d="([^"]*)"/g)).forEach((match,line)=>{
+        let previous=null;
+        for(const token of match[1].matchAll(/([ML])\s*(-?[\d.]+)\s+(-?[\d.]+)/g)){
+          const point=[+token[2]+p.x,+token[3]+p.y];
+          if(token[1]==='L'&&previous){geom.iso.lines.push([previous,point]);geom.iso.owners.push(line+ownerOffset);}
+          previous=point;
+        }
+      });
+    }
+    if(p.map.scale!==false){ const ss=KM.scaleBarItems(p.L); const bb=ss.map(s=>s.t==='line'?{x:Math.min(s.x1,s.x2),y:Math.min(s.y1,s.y2),w:Math.abs(s.x2-s.x1),h:Math.abs(s.y2-s.y1)}:LG.bboxOf(doc,LG.makeItem(s.t,s)));
+      if(bb.length){ const x=Math.min(...bb.map(b=>b.x)),y=Math.min(...bb.map(b=>b.y)); geom.scale.push({x:x+p.x,y:y+p.y,w:Math.max(...bb.map(b=>b.x+b.w))-x,h:Math.max(...bb.map(b=>b.y+b.h))-y}); } }
+    for(const [key,kind] of [['ubox','ulleung'],['dbox','dokdo']]) if(p.L[key]){ const b=KM.boxOf(p.L,p.L[key]); geom.boxes.push({...b,x:b.x+p.x,y:b.y+p.y,kind}); }
+    const sym=p.C.sym; if(!sym) continue; const mode=doc.panels[p.i].mode;
+    geom.movedCircles.push(...(sym.moved||[]));geom.symbolExpansion.push((sym.ext.l||0)+(sym.ext.r||0));geom.barHeights.push(...(sym.barHeights||[]));
+    geom.barScales.push(...(sym.barScales||[]));if(mode==='bubble')geom.overlapRatios.push(sym.overlapRatio||0);
+    for(const b of sym.boxes){ const pad=mode==='pie'&&sym.outside?3.4:0;
+      geom.symbols.push(mode==='bars'?{kind:mode,...b}:{kind:mode,cx:b.x+b.w/2,cy:b.y+b.h/2,r:b.w/2-pad}); }
+    for(const m of sym.svg.matchAll(/<(line|circle)\s+([^>]+)>/g)){ const v={}; for(const a of m[2].matchAll(/(\w+)="([^"]*)"/g)) v[a[1]]=a[2];
+      if(m[1]==='line'&&(mode==='pie'||v.class==='ksleader')) geom.leaders.push({x1:+v.x1+p.x,y1:+v.y1+p.y,x2:+v.x2+p.x,y2:+v.y2+p.y});
+      if(m[1]==='circle'&&+v.r===0.5) geom.dots.push({x:+v.cx+p.x,y:+v.cy+p.y}); }
+  }
+  for(const it of A.items) if(it.t==='rect'&&it.fill==='white'&&it.km==='kstat') geom.legends.push({x:it.x,y:it.y,w:it.w,h:it.h});
+  return geom;
+}
+function compose(doc){ const B=base(doc); if(!B) return null; const A=autoItems(doc,B); return {base:B,items:A.items,w:A.w,h:A.h,warn:B.warn,geom:geometry(doc,B,A)}; }
 function freshPanel(key){ return {key:key||'',mode:'topbottom',n:5,classes:null,breaks:null,title:null}; }
 
-return {setStat,stat,entry,valueOf,unitsOf,classify,symbolLayout,base,autoItems,compose,niceBreaks,niceRound,freshPanel,GRAY,PANEL_KO,PART_FILL,SYM_MODES,textW,legendSize};
+return {setStat,stat,entry,valueOf,unitsOf,classify,symbolLayout,base,autoItems,compose,niceBreaks,niceRound,freshPanel,GRAY,PANEL_KO,PART_FILL,SYM_MODES,textW,legendSize,isoContours,isoLayout,isoPoints,interpolate,stationXY};
 })();
