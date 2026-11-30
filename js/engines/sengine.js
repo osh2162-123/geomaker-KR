@@ -215,24 +215,59 @@ function dateValue(v){ const m=String(v).match(/^(\d{1,2})\.(\d{1,2})$/); if(!m)
   const month=+m[1],day=+m[2],d=new Date(Date.UTC(2001,month-1,day));
   return d.getUTCMonth()===month-1&&d.getUTCDate()===day?(d-Date.UTC(2001,0,1))/86400000+1:null; }
 function isoPoints(P){return (Array.isArray(P.pts)?P.pts:[]).slice(0,500).filter(p=>p&&Number.isFinite(+p.lat)&&Number.isFinite(+p.lon)&&+p.lat>=32&&+p.lat<=40&&+p.lon>=123&&+p.lon<=133).map(p=>({lat:+p.lat,lon:+p.lon,v:P.date?dateValue(p.v):typeof p.v==='number'||typeof p.v==='string'?+p.v:NaN})).filter(p=>p.v!=null&&Number.isFinite(p.v));}
-/* IDW² on residuals preserves a linear field at the grid edges. */
-const isoTrends=new WeakMap();
-function interpolate(pts,lat,lon){
-  if(!pts.length)return null;
-  let trend=isoTrends.get(pts);
-  if(!trend){
-  const n=pts.length,x=pts.reduce((s,p)=>s+p.lon,0)/n,y=pts.reduce((s,p)=>s+p.lat,0)/n,v=pts.reduce((s,p)=>s+p.v,0)/n;
-    let xx=0,xy=0,yy=0,xv=0,yv=0;
-  for(const p of pts){
-  const dx=p.lon-x,dy=p.lat-y;xx+=dx*dx;xy+=dx*dy;yy+=dy*dy;xv+=dx*(p.v-v);yv+=dy*(p.v-v);}
-    const det=xx*yy-xy*xy;trend={x,y,v,a:det>1e-12?(xv*yy-yv*xy)/det:0,b:det>1e-12?(yv*xx-xv*xy)/det:0};isoTrends.set(pts,trend);}
-  const plane=(lat,lon)=>trend.v+trend.a*(lon-trend.x)+trend.b*(lat-trend.y);
-  let num=0,den=0;
-  for(const p of pts){
-  const d=(p.lat-lat)**2+((p.lon-lon)*Math.cos(lat*Math.PI/180))**2;
-  if(d<1e-16)return p.v;num+=(p.v-plane(p.lat,p.lon))/d;den+=1/d;}
-  return plane(lat,lon)+num/den;
+/* Thin-plate spline in centred UTM-K kilometres, with affine side constraints. */
+const isoSurfaces=new WeakMap();
+function solveSystem(matrix){
+  const a=matrix.map(row=>row.slice()),n=a.length;
+  for(let col=0;col<n;col++){
+    let pivot=col;
+    for(let row=col+1;row<n;row++) if(Math.abs(a[row][col])>Math.abs(a[pivot][col])) pivot=row;
+    if(Math.abs(a[pivot][col])<1e-12) return null;
+    [a[col],a[pivot]]=[a[pivot],a[col]];
+    const divisor=a[col][col];
+    for(let j=col;j<=n;j++) a[col][j]/=divisor;
+    for(let row=0;row<n;row++){
+      if(row===col) continue;
+      const multiplier=a[row][col];
+      for(let j=col;j<=n;j++) a[row][j]-=multiplier*a[col][j];
+    }
+  }
+  return a.map(row=>row[n]);
 }
+function tpsSurface(pts,lambda){
+  const smoothing=Number.isFinite(lambda)&&lambda>=0?lambda:pts.length*0.01;
+  let cached=isoSurfaces.get(pts);
+  if(cached&&cached.lambda===smoothing) return cached;
+  const groups=new Map();
+  for(const p of pts){
+    const key=p.lat+','+p.lon;
+    const group=groups.get(key)||{...p,sum:0,count:0};
+    group.sum+=p.v;group.count++;groups.set(key,group);
+  }
+  const nodes=Array.from(groups.values(),p=>({xy:stationXY(p.lat,p.lon).map(v=>v/1000),v:p.sum/p.count}));
+  if(nodes.length<3) return null;
+  const n=nodes.length,origin=[0,1].map(k=>nodes.reduce((s,p)=>s+p.xy[k],0)/n);
+  for(const p of nodes) p.xy=p.xy.map((v,k)=>v-origin[k]);
+  const kernel=(x,y)=>{const r2=x*x+y*y;return r2>0?r2*Math.log(r2)/2:0;};
+  const matrix=Array.from({length:n+3},()=>Array(n+4).fill(0));
+  nodes.forEach((p,i)=>{
+    nodes.forEach((q,j)=>{matrix[i][j]=kernel(p.xy[0]-q.xy[0],p.xy[1]-q.xy[1])+(i===j?smoothing:0);});
+    const affine=[1,...p.xy];
+    affine.forEach((v,k)=>{matrix[i][n+k]=v;matrix[n+k][i]=v;});
+    matrix[i][n+3]=p.v;
+  });
+  const coefficients=solveSystem(matrix);
+  if(!coefficients) return null;
+  const evaluate=(lat,lon)=>{
+    const xy=stationXY(lat,lon).map((v,k)=>v/1000-origin[k]);
+    let value=coefficients[n]+coefficients[n+1]*xy[0]+coefficients[n+2]*xy[1];
+    nodes.forEach((p,i)=>{value+=coefficients[i]*kernel(xy[0]-p.xy[0],xy[1]-p.xy[1]);});
+    return value;
+  };
+  cached={lambda:smoothing,evaluate};isoSurfaces.set(pts,cached);
+  return cached;
+}
+function interpolate(pts,lat,lon,lambda){return tpsSurface(pts,lambda)?.evaluate(lat,lon)??null;}
 function isoContours(P){
   const pts=isoPoints(P);
   if(pts.length<3)return {pts,lines:[],step:1,warn:['등치선에는 유효한 지점이 3개 이상 필요해요.']};
@@ -240,13 +275,9 @@ function isoContours(P){
   const step=Number.isFinite(+P.step)&&+P.step>0?+P.step:Math.max(1,niceRound((hi-lo)/6));
   if((hi-lo)/step>200)return {pts,lines:[],step,warn:['등치선 간격을 더 크게 정해 주세요.']};
   const nx=141,ny=131,x0=124,y0=32.5,h=0.05;
-  const raw=Array.from({length:ny},(_,j)=>Array.from({length:nx},(_,i)=>interpolate(pts,y0+j*h,x0+i*h)));
-  const grid=raw.map((row,j)=>row.map((_,i)=>{
-  let s=0,w=0;
-  for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){
-  const r=raw[j+dj];
-  if(!r||r[i+di]==null)continue;
-  const k=(di?1:2)*(dj?1:2);s+=r[i+di]*k;w+=k;}return s/w;}));
+  const surface=tpsSurface(pts,P.lambda);
+  if(!surface) return {pts,lines:[],step,warn:['지점이 한 직선에 놓여 등치선을 계산할 수 없어요.']};
+  const grid=Array.from({length:ny},(_,j)=>Array.from({length:nx},(_,i)=>surface.evaluate(y0+j*h,x0+i*h)));
   const lines=[];
   for(let value=Math.ceil(lo/step)*step;value<hi;value+=step){
     const segs=[];
@@ -274,10 +305,11 @@ function isoContours(P){
     segs.forEach((s,i)=>{
   if(!used.has(i))lines.push({value,coords:walk(i,0)});});
   }
-  return {pts,lines,step,warn:[]};
+  return {pts,lines,step,warn:[],grid:{values:grid,lon:x0,lat:y0,step:h},lambda:surface.lambda};
 }
 function isoLayout(P,map,L){
   const model=isoContours(P),lines=[],labels=[],taken=[];
+  const labelCounts=new Map();
   let svg='';
   const land=p=>KM.featuresAt(L,p[0],p[1]).length>0;
   const label=v=>{
@@ -301,7 +333,10 @@ function isoLayout(P,map,L){
   const ps=line.points;
   let cut=-1;
   const text=label(line.value),w=textW(text,7)+1,h=7*PT*1.25;
-    const candidates=P.label==='inline'?[Math.floor(ps.length/2)]:[0,ps.length-1,Math.floor(ps.length/2)];
+    const length=ps.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p[0]-ps[i][0],p[1]-ps[i][1]),0);
+    const count=labelCounts.get(line.value)||0;
+    const eligible=length>=L.w*0.1&&labels.length<Math.min(20,Math.floor(model.lines.length*1.5))&&(count===0||count===1&&length>=L.w*0.6);
+    const candidates=!eligible?[]:P.label==='inline'?[Math.floor(ps.length/2)]:[0,ps.length-1,Math.floor(ps.length/2)];
     for(const idx of candidates){
   const p=ps[idx];
   let x=p[0],y=p[1];
@@ -323,6 +358,7 @@ function isoLayout(P,map,L){
   if(angle>90)angle-=180;
   if(angle< -90)angle+=180;
       taken.push({x,y});
+      labelCounts.set(line.value,count+1);
   labels.push({...b,text,angle});cut=idx;break;}
     let d='';
   for(let i=0;i<ps.length;i++){
