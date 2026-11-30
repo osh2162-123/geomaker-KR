@@ -633,16 +633,13 @@ function base(doc){
     const P=panels[i]; const map=Object.assign(KM.normalizeMap(doc.map),{shade:{}});
     if(P.mode==='iso'){
       map.frame=true;
-      if(P.isoBounds!==true)Object.assign(map,{level:'sido',nkdo:false,han:false,rivers:[],roads:[]});
+      if(P.isoBounds!==true)Object.assign(map,{level:'sido',sidoLines:false,nkdo:false,han:false,rivers:[],roads:[]});
+      else delete map.sidoLines;
     }
     const L=KM.layout(map); if(!L){ warn.push('지도 범위를 고르세요.'); return null; }
     const units=unitsOf(map,L); const C=P.mode==='iso'?isoLayout(P,map,L):isSym(P.mode)?symbolLayout(P,map,L,units):classify(P,units); C.warn=mergedWarn(entry(P.key),units,P.vals).concat(C.warn); warn.push(...C.warn.map(w=>panels.length>1?`${PANEL_KO[i]} ${w}`:w));
     map.shade=Object.assign({},C.fill,P.extraShade||{});
     const r=KM.render(map); if(!r) return null;
-    if(P.mode==='iso'&&P.isoBounds!==true){
-      // KM always emits province meshes. Filter only that distinct stroke in this iso copy.
-      r.svg=r.svg.replace(/<path\b[^>]*stroke-dasharray="0\.6 0\.45 0 0\.45"[^>]*\/>/g,'');
-    }
     const E=(C.sym&&C.sym.ext)||{l:0,r:0,b:0}; const y=(panels.length>1||P.title?TITLE_H:0)+(E.t||0);
     const mx=x+E.l;    /* 지도 왼쪽 위: 기호 여백(왼쪽 원그래프)만큼 오른쪽으로 */
     parts.push({i,x:mx,y,w:r.w,h:r.h,L:r.L,map,C,svg:r.svg,ox:x,ow:E.l+r.w+E.r});

@@ -289,7 +289,7 @@ function render(map){
   const han=hanPath(L,map,t,obj);
   if(map.nkdo!==false) line('nk',mesh((a,b)=>both(a,b)&&isNK(a.p)&&isNK(b.p)&&nkGroup(map,a.p)!==nkGroup(map,b.p)));
   /* 시·도 경계: 그리는 시·도끼리, 그리고 그리는 땅과 그리지 않는 남한 땅 사이(바깥 육지 경계) */
-  line('sido',mesh((a,b)=>a!==b&&SK(a.p)&&SK(b.p)&&(inc(a.p)||inc(b.p))&&!isUl(a.p)&&!isUl(b.p)&&(a.p.s!==b.p.s||inc(a.p)!==inc(b.p))));
+  if(map.sidoLines!==false) line('sido',mesh((a,b)=>a!==b&&SK(a.p)&&SK(b.p)&&(inc(a.p)||inc(b.p))&&!isUl(a.p)&&!isUl(b.p)&&(a.p.s!==b.p.s||inc(a.p)!==inc(b.p))));
   line('dmz',mesh((a,b)=>a!==b&&SK(a.p)!==SK(b.p)&&(inc(a.p)||inc(b.p))));
   if(han){ const bw=han.w; out.push(`<path d="${han.d}" fill="none" stroke="#000" stroke-width="${f2(bw+2*LS.coast.w)}" stroke-linejoin="round" stroke-linecap="butt"/>`,
     `<path d="${han.d}" fill="none" stroke="#fff" stroke-width="${f2(bw)}" stroke-linejoin="round" stroke-linecap="butt"/>`); }

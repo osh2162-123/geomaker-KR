@@ -8,6 +8,8 @@
 
 규칙 I는 `geom.iso.lines`의 실제 그린 선분과 `geom.iso.labels`의 글자 상자 충돌이다. `owners`는 선분마다 원래 등치선 번호를 제공하며 label.line과 대응한다. inline의 끊긴 구간은 선분에 포함하지 않고, end의 자기 선 끝 0.6mm 이내만 예외로 둔다. selftest는 그래프9·지도8·I 규칙4건이다. iso의 기본 바탕은 시도 경계 없이 그리며 `panel.isoBounds:true`로 기존 경계를 보일 수 있다.
 
+시도 경계는 KM.render의 정식 옵션 `map.sidoLines`로 제어한다. 정확히 false일 때만 숨기며 값이 없으면 기존대로 그린다. iso는 기본 false를 전달하고 isoBounds:true이면 이 옵션을 전달하지 않는다. KM SVG의 stroke 패턴을 바꾸거나 제거하는 정규식은 사용하지 않는다.
+
 비례 원 겹침 안내는 원마다 등면적 극좌표 200표본으로 다른 원이 덮는 면적 비율을 추정해 40%를 넘을 때 표시한다. 위치가 보이는 지도 밖이면 가장 큰 땅 조각의 중심을 사용하며 이동 목록을 geom.movedCircles에 남긴다. geom.barHeights는 실제 최장 막대 높이, symbols의 막대 h는 배치 상자 높이이므로 두 값을 구별해서 검토한다.
 
 막대 기본 전체 눈금 높이는7mm이며 너비·간격도 같은 비율로 키운다. 겹친 묶음만0.6배까지 줄이므로 눈금 높이는 최소4.2mm다. 이 기본값 변경의 기준판은 저장소 밖 kstat-layout-base3.json이다. 원곡선 누락 검사는 iso.audit.sources의 점별 land/disposition과 실제 SVG 선분을 대조한다. seaGaps·inlineGaps·discarded에 사유와 위치를 기록하며, 3% 미만 짧은 조각도 본토라면 유지한다. 길이가0인 접촉점은 degenerate로 따로 센다.
