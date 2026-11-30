@@ -544,7 +544,14 @@ function isoLayout(P,map,L){
       const length=points.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p[0]-points[i][0],p[1]-points[i][1]),0);
       const record={contour,value:line.value,points,length};
       let disposition;
-      if(!run.inside){audit.seaGaps.push(record);disposition='sea';}
+      if(!run.inside){
+        const before=run.indices[0]-1,after=run.indices.at(-1)+1;
+        const seaPoints=points.slice();
+        if(before>=0&&source.land[before])seaPoints.unshift(source.points[before]);
+        if(after<source.points.length&&source.land[after])seaPoints.push(source.points[after]);
+        const gapLength=seaPoints.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p[0]-seaPoints[i][0],p[1]-seaPoints[i][1]),0);
+        audit.seaGaps.push({...record,points:seaPoints,length:gapLength});disposition='sea';
+      }
       else if(length<1e-8){audit.degenerate.push(record);disposition='zero-length';}
       else{
         const mainland=points.some(p=>isoMainlandContains(L,p)),short=length<L.w*0.03;
