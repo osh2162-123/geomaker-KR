@@ -36,7 +36,7 @@ const okKey=k=>typeof k==='string'&&/^[A-Za-z0-9_]{1,40}$/.test(k)&&!['__proto__
 function firstKey(){ return hasInd('aged_ratio')?'aged_ratio':(LIST[0]?LIST[0].id:''); }
 function freshDoc(){
   const d=LG.freshDoc('kstat');
-  d.map=Object.assign(KM.freshMap(),{ver:'a',verPick:true,level:'sgg',metro:'split'});
+  d.map=Object.assign(KM.freshMap(),{ver:'a',verPick:true,level:'sgg',metro:'split',width:65});
   d.panels=[SM.freshPanel(firstKey())];
   d.foot={show:true,notes:[],verNote:true,year:null,src:null};
   return d;
@@ -70,10 +70,12 @@ function norm(d0){
   if(!d0||d0.app!=='kstat') return freshDoc();
   const d=GG.clean(d0); const x=LG.normalizeDoc(d); if(x.app!=='kstat') return freshDoc();
   x.map=KM.normalizeMap(d.map);
+  x.map.metro=d.map&&d.map.metro==='merge'?'merge':'split';
   if(x.map.area!=='sido'&&!KM.REGIONS.some(R=>R.id===x.map.area)) x.map.area='sk';
   x.map.sido=Array.isArray(x.map.sido)?x.map.sido.filter(c=>/^\d{2}$/.test(String(c))).slice(0,17).map(String):[];
   if(x.map.area==='sido'&&!x.map.sido.length) x.map.area='sk';
   x.map.level=x.map.level==='sido'?'sido':'sgg';
+  /* 광역시·특별시 구 나누기: split(나누기·기본) / merge(한 덩어리)만 허용(옛 문서의 auto·누락은 split으로) */
   { const u=Array.isArray(d.map&&d.map.units)?d.map.units.map(String).filter(c=>/^\d{5}$/.test(c)).slice(0,60):[]; x.map.units=u.length?u:null; }
   x.panels=(Array.isArray(d.panels)?d.panels:[]).slice(0,3).map(cleanPanel); if(!x.panels.length) x.panels=[SM.freshPanel(firstKey())];
   /* GG.clean이 < > 글자를 지우므로 비교 기호는 정리 전 원본에서 읽어 허용 목록으로 검증한다 */
@@ -250,6 +252,8 @@ function syncForm(){
   const m=doc.map, one=m.area==='sido'&&(m.sido||[]).length===1;
   $('#ksArea').value=one?'sido:'+m.sido[0]:(KM.REGIONS.some(R=>R.id===m.area)?m.area:'sk');
   $('#ksLevel').value=m.level==='sgg'?'sgg':'sido'; $('#ksScale').checked=m.scale!==false;
+  $('#ksMetroRow').hidden=m.level!=='sgg'; $('#ksMetro').checked=m.metro!=='merge';
+  /* 구 나누기는 시·군·구 단위에서만 의미 있다(시·도일 때는 줄 숨김). 체크=split(기본), 해제=merge */
   const f=doc.foot; $('#ksFootShow').checked=!!f.show; $('#ksVerNote').checked=!!f.verNote; $('#ksNotes').value=(f.notes||[]).join('\n');
   $('#ksYear').value=f.year==null?'':f.year; $('#ksSrc').value=f.src==null?'':f.src;
   /* 일부 지역만 그리는 중이면(7월 기준 광주 구 등) 알리고 해제 단추를 둔다 */
@@ -260,6 +264,7 @@ function syncForm(){
 $('#ksArea').addEventListener('change',e=>{ doc.map.units=null; const v=e.target.value; if(v.startsWith('sido:')){ doc.map.area='sido'; doc.map.sido=[v.slice(5)]; } else { doc.map.area=v; doc.map.sido=[]; } changed(); });
 $('#ksLevel').addEventListener('change',e=>{ doc.map.level=e.target.value; doc.map.units=null; changed(); syncForm(); });
 $('#ksScale').addEventListener('change',e=>{ doc.map.scale=e.target.checked; changed(); });
+$('#ksMetro').addEventListener('change',e=>{ doc.map.metro=e.target.checked?'split':'merge'; doc.panels.forEach(P=>{ P.pick=null; }); changed(); renderPanels(); });
 $('#ksFootShow').addEventListener('change',e=>{ doc.foot.show=e.target.checked; changed(); });
 $('#ksVerNote').addEventListener('change',e=>{ doc.foot.verNote=e.target.checked; changed(); });
 $('#ksNotes').addEventListener('change',e=>{ doc.foot.notes=e.target.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).slice(0,5); changed(); });
@@ -320,7 +325,7 @@ function modeOf(txt){
 /* 지도 범위·단위는 문장마다 새로 정한다(이전 문장의 값을 이어받지 않는다). 시도 이름 > 권역 낱말 > 전국 */
 function parseSentence(q){
   const text=String(q||'').trim(); if(!text) return {err:'문장을 입력해 주세요.'};
-  const base=Object.assign(KM.freshMap(),{ver:'a',verPick:true,level:'sgg',metro:'split'});
+  const base=Object.assign(KM.freshMap(),{ver:'a',verPick:true,level:'sgg',metro:'split',width:65});
   const sp=KM.parse(text,base); const map=sp.map; map.units=null; if(!map.verPick){ map.ver='a'; map.verPick=true; }
   const sidos=findSidos(text);
   let note=null;

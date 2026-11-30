@@ -39,7 +39,10 @@ function mergedWarn(ind,units,vals){ const V=layer(ind,vals); return units.some(
 function unitsOf(map,L){
   const out=[]; const seen=new Set();
   if(map.level==='sido'){ for(const f of L.feats){ const s=f.p.s; if(!s||s==='NK'||seen.has(s)) continue; seen.add(s); out.push({code:s,shade:'s:'+s,name:KM.sidoName(s)}); } }
-  else for(const f of L.feats){ const p=f.p; if(!p||p.s==='NK'||seen.has(p.c)) continue; seen.add(p.c); out.push({code:p.c,shade:p.c,name:p.n,s:p.s}); }
+  else for(const f of L.feats){ const p=f.p; if(!p||p.s==='NK') continue;
+    const group=KM.unitKey(map,p); const key=group||p.c; if(seen.has(key)) continue; seen.add(key);
+    if(group){ const code=group==='g:12'?'29':p.s; out.push({code,shade:group,name:KM.sidoName(code),s:p.s}); }
+    else out.push({code:p.c,shade:p.c,name:p.n,s:p.s}); }
   return out;
 }
 
@@ -106,7 +109,7 @@ const isSym=m=>SYM_MODES.includes(m);
 const PART_FILL=['#ffffff','#d9d9d9','#9e9e9e','#5e5e5e','#2b2b2b','#bdbdbd'];
 const dark=f=>typeof f==='string'&&/^#[0-9a-fA-F]{6}$/.test(f)&&parseInt(f.slice(1,3),16)<0x80;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-function spotOfUnit(spots,u,level){ return spots.find(s=>s.p&&(level==='sido'?s.p.k==='sido'&&s.p.c===u.code:s.p.k==='sgg'&&s.p.c===u.code)); }
+function spotOfUnit(spots,u,level){ return spots.find(s=>s.p&&(u.shade==='g:12'?s.p.k==='grp':level==='sido'||u.shade.startsWith('s:')?s.p.k==='sido'&&s.p.c===u.code:s.p.k==='sgg'&&s.p.c===u.code)); }
 function partsOf(ind,code,vals){ const V=layer(ind,vals); let a=V[code]; if(a==null){ const r=b2a()[code]; if(r!=null) a=V[r]; } if(a==null) a=mergedRaw(ind,code,V);
   /* 조각 수는 지표의 parts 길이에 맞춘다(작업 파일의 긴 배열은 자르고, 짧으면 0으로 채움) */
   const n=Array.isArray(ind.parts)?ind.parts.length:null;
@@ -302,22 +305,17 @@ function autoItems(doc,B){
   /* 범례: 모든 패널의 범례 꼴이 같으면 하나, 다르면 패널마다 */
   const lgs=B.parts.map(p=>p.C.legend);
   const same=lgs.every(l=>l&&lgs[0]&&l.sig===lgs[0].sig);
-  let W=B.w, H=Math.max(B.h,sbBot); let below=0;   /* 축척이 지도 아래로 나간 경우까지 포함 */
-  const place=(lg,cands)=>{ const z=legendSize(lg);
-    for(const c of cands){ const r={x:c.x,y:c.y,w:z.w,h:z.h}; const part=c.part; if(part&&landIn(part,r)>0.02) continue; if(occ.some(o=>ovl(o,r))) continue; occ.push(r); return r; }
-    return null; };
-  const at=(p,lg,k)=>{ const z=legendSize(lg); const m=0.8; const x=k[1]==='r'?p.x+p.w-z.w-m:p.x+m; const y=k[0]==='b'?p.y+p.h-z.h-m:p.y+m; return {part:p,x,y}; };
-  let rowH=0;
-  const putBelow=(lg,cx,row)=>{ const z=legendSize(lg); const r={x:Math.max(0,Math.min(W-z.w,cx-z.w/2)),y:H+1.2+(row?0:below),w:z.w,h:z.h}; if(row) rowH=Math.max(rowH,z.h+1.2); else below+=z.h+1.2; occ.push(r); return r; };
-  if(same&&lgs[0]){ const lg=lgs[0]; let r=null;
-    if(many&&B.parts.length===2){ /* 두 장: 사이 아래 빈 바다 → 각 모서리 → 아래 */ const p0=B.parts[0], p1=B.parts[1]; const z=legendSize(lg);
-      r=place(lg,[{x:(p0.x+p0.w+p1.x)/2-z.w/2,y:p0.y+p0.h-z.h-0.8}]); }
-    if(!r){ const last=B.parts[B.parts.length-1]; r=place(lg,['br','bl','tr','tl'].map(k=>at(last,lg,k)).concat(B.parts.slice(0,-1).reverse().flatMap(p=>['br','bl'].map(k=>at(p,lg,k))))); }
-    if(!r) r=putBelow(lg,W/2);
-    items.push(...legendItems(lg,r.x,r.y));
-  } else for(const p of B.parts){ const lg=p.C.legend; if(!lg) continue; let r=place(lg,['bl','br','tl','tr'].map(k=>at(p,lg,k))); if(!r) r=putBelow(lg,p.x+p.w/2,true); items.push(...legendItems(lg,r.x,r.y)); }
-  below=Math.max(below,rowH); H+=below;
-  /* 아랫줄: 왼쪽 각주·연도, 오른쪽 출처 */
+  let W=B.w, H=Math.max(B.h,sbBot);   /* 축척이 지도 아래로 나간 경우까지 포함 */
+  let legendY=0.8;
+  const putSide=lg=>{
+    const z=legendSize(lg), x=B.w+2;
+    items.push(...legendItems(lg,x,legendY));
+    W=Math.max(W,x+z.w);
+    H=Math.max(H,legendY+z.h);
+    legendY+=z.h+2;
+  };
+  if(same&&lgs[0]) putSide(lgs[0]);
+  else for(const lg of lgs) if(lg) putSide(lg);
   const F=Object.assign({show:true,notes:[],verNote:true},doc.foot||{});
   if(F.show){ const fpt=9, fs=fpt*PT, lh=fs*1.45; let y=H+1.0;
     const notes=(F.notes||[]).filter(Boolean).slice(); const ver=(doc.map&&doc.map.ver)||'b';
