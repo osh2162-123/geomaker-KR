@@ -120,7 +120,7 @@ function scaleUnit(v,u){ const steps=/^천\s?/.test(u)?['천 ','백만 ','십억
 function wedge(cx,cy,r,a0,a1){ if(a1-a0>=Math.PI*2-1e-6) return `M${f2(cx-r)} ${f2(cy)}a${f2(r)} ${f2(r)} 0 1 0 ${f2(2*r)} 0a${f2(r)} ${f2(r)} 0 1 0 ${f2(-2*r)} 0Z`;
   const p=a=>[cx+r*Math.cos(a),cy+r*Math.sin(a)]; const [x0,y0]=p(a0),[x1,y1]=p(a1); return `M${f2(cx)} ${f2(cy)}L${f2(x0)} ${f2(y0)}A${f2(r)} ${f2(r)} 0 ${a1-a0>Math.PI?1:0} 1 ${f2(x1)} ${f2(y1)}Z`; }
 /* panel → {sym:{svg(지도 기준 좌표), labels(LG 속성, 지도 기준), boxes, ext:{l,r,b}}, legend, warn} */
-function symbolLayout(P,map,L,units){
+function drawSymbolLayout(P,map,L,units){
   const ind=entry(P.key); const warn=[]; const mode=P.mode;
   if(!ind) return {fill:{},legend:null,warn:[`지표를 찾지 못했어요: ${P.key||'(없음)'}`],sym:null};
   const parts=Array.isArray(ind.parts)?ind.parts:null;
@@ -146,8 +146,16 @@ function symbolLayout(P,map,L,units){
   legend.sig=JSON.stringify(['box','',legend.rows.map(r=>r.fill+r.label)]);
   if(mode==='bars'){
     const shares=rows.map(r=>r.v.map(x=>x/r.tot*100)); const smax=Math.max(...shares.flat());
-    const bw=1.1, gap=0.2, hb=clamp(W*0.09,4,7); const n=parts.length; const tw0=n*bw+(n-1)*gap;
-    rows.forEach((r,k)=>{ const x0=r.x-tw0/2, base=r.y+hb/2;
+    const scale=P._barScale||1;
+    const bw=1.1*scale, gap=0.2*scale, hb=clamp(W*0.09,4,7)*scale; const n=parts.length; const tw0=n*bw+(n-1)*gap;
+    const centers=rows.map(r=>({x:r.x,y:r.y}));
+    if(P._barsOutside) for(const side of ['left','right']){
+      const ids=rows.map((r,i)=>i).filter(i=>(rows[i].x<W/2)===(side==='left')).sort((a,b)=>rows[a].y-rows[b].y);
+      let y=hb/2+1;
+      for(const i of ids){y=Math.max(y,rows[i].y);centers[i]={x:side==='left'?-tw0/2-2:W+tw0/2+2,y};y+=hb+2;}
+    }
+    rows.forEach((r,k)=>{ const c=centers[k],x0=c.x-tw0/2, base=c.y+hb/2;
+      if(P._barsOutside)svg+=`<line class="ksleader" x1="${f2(c.x)}" y1="${f2(c.y)}" x2="${f2(r.x)}" y2="${f2(r.y)}" stroke="#000" stroke-width="${lw}"/><circle cx="${f2(r.x)}" cy="${f2(r.y)}" r="0.5" fill="#000"/>`;
       shares[k].forEach((sv,i)=>{ const h=Math.max(0.15,hb*sv/smax); svg+=`<rect x="${f2(x0+i*(bw+gap))}" y="${f2(base-h)}" width="${f2(bw)}" height="${f2(h)}" fill="${fills[i]}" stroke="#000" stroke-width="${lw}"/>`; });
       svg+=`<line x1="${f2(x0-0.4)}" y1="${f2(base)}" x2="${f2(x0+tw0+0.4)}" y2="${f2(base)}" stroke="#000" stroke-width="0.18"/>`;
       boxes.push({x:x0-0.4,y:base-hb,w:tw0+0.8,h:hb}); });
@@ -166,6 +174,9 @@ function symbolLayout(P,map,L,units){
       if(g.length){ ext[sd]=2*R+lab+1.2; const last=slot[g[g.length-1].i].y; ext.b=Math.max(ext.b,last+R+lab-H); } }
     /* 쪽 기준 x로 바꾸면 왼쪽 원은 음수 → base()가 ext.l만큼 지도를 오른쪽으로 민다 */
   } else rows.forEach((r,i)=>slot[i]={x:r.x,y:r.y});
+  if(P._slots) slot.forEach((p,i)=>Object.assign(p,P._slots[i]));
+  const blockedLeaders=[];
+  if(P._avoidLeaders) rows.forEach((r,i)=>{const c=slot[i],dx=r.x-c.x,dy=r.y-c.y,d=Math.hypot(dx,dy)||1;blockedLeaders.push({x1:c.x+dx/d*R,y1:c.y+dy/d*R,x2:r.x,y2:r.y});});
   let small=0;
   let unitNote=false;
   /* 바깥 글자 자리 찾기: 이미 놓은 글자 상자, 모든 원(자기 원 포함)과 겹치지 않게 반지름·각도를 바꿔 본다 */
@@ -175,7 +186,7 @@ function symbolLayout(P,map,L,units){
   const free=b=>!taken.some(o=>ovl(o,b));
   if(outside) circ.forEach(o=>taken.push({x:o.x-R*0.5,y:o.y-R*0.5,w:R,h:R}));   /* 도넛 가운데(합계 자리)는 미리 비워 둔다 */
   rows.forEach((r,i)=>{ const c=slot[i]; let a=-Math.PI/2; const outs=[]; const big=r.v.indexOf(Math.max(...r.v));   /* '(%)'는 가장 큰 조각 값 아래에 한 번 */
-    if(outside){ const dx=r.x-c.x, dy=r.y-c.y, d=Math.hypot(dx,dy)||1; svg+=`<line x1="${f2(c.x+dx/d*R)}" y1="${f2(c.y+dy/d*R)}" x2="${f2(r.x)}" y2="${f2(r.y)}" stroke="#000" stroke-width="${lw}"/><circle cx="${f2(r.x)}" cy="${f2(r.y)}" r="0.5" fill="#000"/>`; }
+    if(outside||Math.hypot(r.x-c.x,r.y-c.y)>0.05){ const dx=r.x-c.x, dy=r.y-c.y, d=Math.hypot(dx,dy)||1; svg+=`<line x1="${f2(c.x+dx/d*R)}" y1="${f2(c.y+dy/d*R)}" x2="${f2(r.x)}" y2="${f2(r.y)}" stroke="#000" stroke-width="${lw}"/><circle cx="${f2(r.x)}" cy="${f2(r.y)}" r="0.5" fill="#000"/>`; }
     r.v.forEach((v,k)=>{ if(!(v>0)) return; const a1=a+v/r.tot*Math.PI*2; svg+=`<path d="${wedge(c.x,c.y,R,a,a1)}" fill="${fills[k]}" stroke="#000" stroke-width="${lw}"/>`;
       if(outside){ const pct=v/r.tot*100, m=(a+a1)/2; const txt=pct.toFixed(1)+(k===big?'\n(%)':'');
         if(pct>=7){ const hr=R*0.45; let t=txt, best=null;
@@ -188,7 +199,7 @@ function symbolLayout(P,map,L,units){
           if(t!==txt) unitNote=true;
           taken.push(boxOf(best.x,best.y,t,6)); labels.push({t:'sym',x:best.x,y:best.y,text:t,size:6,fam:'serif',box:dark(fills[k])?'halo':'none',km:'kstat'}); }
         else if(pct>=0.5){ let pos=null;
-          for(const da of [0,0.22,-0.22,0.45,-0.45]) { for(const ro of [R+2.2,R+3.8,R+5.4]){ const mm=m+da; const x=c.x+ro*Math.cos(mm), y=c.y+ro*Math.sin(mm); const b=boxOf(x,y,pct.toFixed(1),6); if(free(b)&&!hitC(b,R)){ pos={x,y,mm,ro,b}; break; } } if(pos) break; }
+          for(const da of [0,0.22,-0.22,0.45,-0.45]) { for(const ro of [R+2.2,R+3.8,R+5.4]){ const mm=m+da; const x=c.x+ro*Math.cos(mm), y=c.y+ro*Math.sin(mm); const b=boxOf(x,y,pct.toFixed(1),6); const line={x1:c.x+R*Math.cos(m),y1:c.y+R*Math.sin(m),x2:x-(b.w/2+0.2)*Math.cos(mm),y2:y-(b.h/2+0.2)*Math.sin(mm)}; if(free(b)&&!hitC(b,R)&&!blockedLeaders.some(l=>symbolCross(line,l))){ pos={x,y,mm,ro,b}; if(P._avoidLeaders)blockedLeaders.push(line); break; } } if(pos) break; }
           if(!pos){ small++; a=a1; return; }
           taken.push(pos.b); svg+=`<line x1="${f2(c.x+R*Math.cos(m))}" y1="${f2(c.y+R*Math.sin(m))}" x2="${f2(pos.x-(pos.b.w/2+0.2)*Math.cos(pos.mm))}" y2="${f2(pos.y-(pos.b.h/2+0.2)*Math.sin(pos.mm))}" stroke="#000" stroke-width="${lw}"/>`;
           labels.push({t:'sym',x:pos.x,y:pos.y,text:pct.toFixed(1),size:6,fam:'serif',box:'none',km:'kstat'}); }
@@ -201,7 +212,66 @@ function symbolLayout(P,map,L,units){
   if(small) warn.push(`작은 조각 ${small}개는 0.5% 미만이거나 글자 자리가 없어 값을 쓰지 않았어요.`);
   if(unitNote){ for(const l of labels) if(typeof l.text==='string') l.text=l.text.replace(/\n\(%\)$/,'');   /* 단위는 범례 제목 한 곳에만 */
     legend.title='(단위: %)'; legend.sig=JSON.stringify(['box',legend.title,legend.rows.map(r=>r.fill+r.label)]); }   /* 원이 작아 '(%)'를 못 넣으면 범례 제목에 단위를 단다 */
-  return {fill:{},warn,sym:{svg,labels,boxes,ext},legend};
+  return {fill:{},warn,sym:{svg,labels,boxes,ext,outside},legend};
+}
+
+function symbolCross(a,b){
+  const dx=a.x2-a.x1,dy=a.y2-a.y1,ex=b.x2-b.x1,ey=b.y2-b.y1,d=dx*ey-dy*ex;
+  if(Math.abs(d)<1e-10)return false;
+  const t=((b.x1-a.x1)*ey-(b.y1-a.y1)*ex)/d,u=((b.x1-a.x1)*dy-(b.y1-a.y1)*dx)/d;
+  const epsilon=0.05/Math.max(1,Math.hypot(dx,dy));
+  return t>epsilon&&t<1-epsilon&&u>0&&u<1;
+}
+function symbolLines(sym){
+  return Array.from(sym.svg.matchAll(/<line\s+([^>]+)>/g),m=>{
+    const values={};for(const a of m[1].matchAll(/(\w+)="([^"]*)"/g))values[a[1]]=a[2];
+    return {x1:+values.x1,y1:+values.y1,x2:+values.x2,y2:+values.y2};
+  });
+}
+function symbolLayout(P,map,L,units){
+  let config=P,result=drawSymbolLayout(config,map,L,units);
+  if(!result.sym)return result;
+  const circles=sym=>sym.boxes.map(b=>({x:b.x+b.w/2,y:b.y+b.h/2,r:b.w/2-(sym.outside?3.4:0)}));
+  const collides=sym=>sym.boxes.some((a,i)=>sym.boxes.slice(i+1).some(b=>{
+    if(P.mode==='pie'){const pad=sym.outside?3.4:0;return Math.hypot(a.x+a.w/2-b.x-b.w/2,a.y+a.h/2-b.y-b.h/2)<(a.w+b.w)/2-2*pad-0.05;}
+    return Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x)>0.05&&Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y)>0.05;
+  }));
+  if(P.mode==='pie'&&collides(result.sym)){
+    const placed=[],slots=[];let fits=true;
+    for(const c of circles(result.sym)){
+      let choice=null;
+      for(const delta of [0,...Array.from({length:40},(_,i)=>[1,-1].map(sign=>sign*(i+1)*c.r)).flat()]){
+        const point={x:c.x,y:c.y+delta};
+        if(point.y<c.r||point.y>L.h-c.r||placed.some(p=>Math.hypot(p.x-point.x,p.y-point.y)<p.r+c.r+0.1))continue;
+        choice=point;break;
+      }
+      if(!choice){fits=false;break;}
+      slots.push(choice);placed.push({...choice,r:c.r});
+    }
+    config=fits?{...P,_slots:slots}:{...P,place:'outside'};
+    result=drawSymbolLayout(config,map,L,units);
+  }
+  if(P.mode==='bars'&&collides(result.sym)){
+    for(const scale of [0.85,0.7,0.55,0.45,0.3,0.2]){
+      config={...P,_barScale:scale};result=drawSymbolLayout(config,map,L,units);
+      if(!collides(result.sym))break;
+    }
+    if(collides(result.sym)){config={...P,_barScale:0.7,_barsOutside:true};result=drawSymbolLayout(config,map,L,units);}
+  }
+  if(P.mode==='pie'){
+    const lines=symbolLines(result.sym);
+    if(lines.some((line,i)=>lines.slice(i+1).some(other=>symbolCross(line,other))))result=drawSymbolLayout({...config,_avoidLeaders:true},map,L,units);
+  }
+  const bounds=result.sym.boxes.map(b=>result.sym.outside?{x:b.x+3.4,y:b.y+3.4,w:b.w-6.8,h:b.h-6.8}:b);
+  for(const item of result.sym.labels)bounds.push(LG.bboxOf({style:MST},LG.makeItem(item.t,item)));
+  const left=Math.min(0,...bounds.map(b=>b.x)),right=Math.max(L.w,...bounds.map(b=>b.x+b.w));
+  const top=Math.min(0,...bounds.map(b=>b.y)),bottom=Math.max(L.h,...bounds.map(b=>b.y+b.h));
+  const ext=result.sym.ext;
+  if(left<-(ext.l||0)-0.05)ext.l=-left+0.1;
+  if(right>L.w+(ext.r||0)+0.05)ext.r=right-L.w+0.1;
+  if(top< -0.05)ext.t=-top+0.1;
+  if(bottom>L.h+(ext.b||0)+0.05)ext.b=bottom-L.h+0.1;
+  return result;
 }
 
 /* Synthetic/station contours. Coordinates use GRS80 / Korea 2000 unified CS. */
@@ -385,7 +455,7 @@ function base(doc){
     const units=unitsOf(map,L); const C=P.mode==='iso'?isoLayout(P,map,L):isSym(P.mode)?symbolLayout(P,map,L,units):classify(P,units); C.warn=mergedWarn(entry(P.key),units,P.vals).concat(C.warn); warn.push(...C.warn.map(w=>panels.length>1?`${PANEL_KO[i]} ${w}`:w));
     map.shade=Object.assign({},C.fill,P.extraShade||{});
     const r=KM.render(map); if(!r) return null;
-    const y=panels.length>1||P.title?TITLE_H:0; const E=(C.sym&&C.sym.ext)||{l:0,r:0,b:0};
+    const E=(C.sym&&C.sym.ext)||{l:0,r:0,b:0}; const y=(panels.length>1||P.title?TITLE_H:0)+(E.t||0);
     const mx=x+E.l;    /* 지도 왼쪽 위: 기호 여백(왼쪽 원그래프)만큼 오른쪽으로 */
     parts.push({i,x:mx,y,w:r.w,h:r.h,L:r.L,map,C,svg:r.svg,ox:x,ow:E.l+r.w+E.r});
     x+=E.l+r.w+E.r+GAP; H=Math.max(H,y+r.h+Math.max(0,E.b));
@@ -517,10 +587,10 @@ function geometry(doc,B,A){
       if(bb.length){ const x=Math.min(...bb.map(b=>b.x)),y=Math.min(...bb.map(b=>b.y)); geom.scale.push({x:x+p.x,y:y+p.y,w:Math.max(...bb.map(b=>b.x+b.w))-x,h:Math.max(...bb.map(b=>b.y+b.h))-y}); } }
     for(const [key,kind] of [['ubox','ulleung'],['dbox','dokdo']]) if(p.L[key]){ const b=KM.boxOf(p.L,p.L[key]); geom.boxes.push({...b,x:b.x+p.x,y:b.y+p.y,kind}); }
     const sym=p.C.sym; if(!sym) continue; const mode=doc.panels[p.i].mode;
-    for(const b of sym.boxes){ const pad=mode==='pie'&&sym.ext&&(sym.ext.l||sym.ext.r)?3.4:0;
+    for(const b of sym.boxes){ const pad=mode==='pie'&&sym.outside?3.4:0;
       geom.symbols.push(mode==='bars'?{kind:mode,...b}:{kind:mode,cx:b.x+b.w/2,cy:b.y+b.h/2,r:b.w/2-pad}); }
     for(const m of sym.svg.matchAll(/<(line|circle)\s+([^>]+)>/g)){ const v={}; for(const a of m[2].matchAll(/(\w+)="([^"]*)"/g)) v[a[1]]=a[2];
-      if(m[1]==='line'&&mode==='pie') geom.leaders.push({x1:+v.x1+p.x,y1:+v.y1+p.y,x2:+v.x2+p.x,y2:+v.y2+p.y});
+      if(m[1]==='line'&&(mode==='pie'||v.class==='ksleader')) geom.leaders.push({x1:+v.x1+p.x,y1:+v.y1+p.y,x2:+v.x2+p.x,y2:+v.y2+p.y});
       if(m[1]==='circle'&&+v.r===0.5) geom.dots.push({x:+v.cx+p.x,y:+v.cy+p.y}); }
   }
   for(const it of A.items) if(it.t==='rect'&&it.fill==='white'&&it.km==='kstat') geom.legends.push({x:it.x,y:it.y,w:it.w,h:it.h});

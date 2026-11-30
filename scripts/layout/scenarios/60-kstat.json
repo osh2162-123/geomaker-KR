@@ -138,5 +138,105 @@
   "id": "kst-각주-03", "app": "kstat",
   "q": "전국 시도 인구 비례 원",
   "vary": { "foot.notes": [["* 축척 막대와 울릉도·독도 상자 유무에 따라 아랫줄과 그림의 관계가 깨지지 않는지 보는 긴 시험 문장이다. 비례 원의 크기나 지름 계산에 대한 설명은 넣지 않았고, 가상 문구이다."], []], "map.width": [65, 45] }
+ },
+ {
+  "id": "kst-pie-01", "app": "kstat",
+  "q": "영남권 시도 산업별 취업자 구성 원그래프",
+  "vary": { "panels.0.mode": ["pie"] }
+ },
+ {
+  "id": "kst-pie-02", "app": "kstat",
+  "q": "호남권 시도 식량 작물 생산량 원그래프",
+  "vary": { "panels.0.mode": ["pie"] }
+ },
+ {
+  "id": "kst-pie-03", "app": "kstat",
+  "q": "충청권 시도 신재생 에너지 생산량 원그래프",
+  "vary": { "panels.0.mode": ["pie"] }
+ },
+ {
+  "id": "kst-pie-04", "app": "kstat",
+  "q": "전국 시도 발전 설비 용량 원그래프",
+  "vary": { "panels.0.mode": ["pie"] }
+ },
+ {
+  "id": "kst-pie-05", "app": "kstat",
+  "q": "(가) 산업별 취업자 구성, (나) 식량 작물 생산량, 수도권 시도 원그래프",
+  "vary": { "panels.0.mode": ["pie"], "panels.1.mode": ["pie"] }
+ },
+ {
+  "id": "kst-pie-06", "app": "kstat",
+  "q": "(가) 산업별 취업자 구성, (나) 신재생 에너지 생산량, (다) 발전 설비 용량, 영남권 시도 원그래프",
+  "vary": { "panels.0.mode": ["pie"], "panels.1.mode": ["pie"], "panels.2.mode": ["pie"] }
+ },
+ {
+  "id": "kst-bars-01", "app": "kstat",
+  "q": "전국 시도 산업별 취업자 구성 막대",
+  "vary": { "panels.0.mode": ["bars"] }
+ },
+ {
+  "id": "kst-bars-02", "app": "kstat",
+  "q": "수도권 시도 식량 작물 생산량 막대",
+  "vary": { "panels.0.mode": ["bars"] }
+ },
+ {
+  "id": "kst-bars-03", "app": "kstat",
+  "q": "영남권 시도 신재생 에너지 생산량 막대",
+  "vary": { "panels.0.mode": ["bars"] }
+ },
+ {
+  "id": "kst-bars-04", "app": "kstat",
+  "q": "호남권 시도 발전 설비 용량 막대",
+  "vary": { "panels.0.mode": ["bars"] }
+ },
+ {
+  "id": "kst-bars-05", "app": "kstat",
+  "q": "(가) 산업별 취업자 구성, (나) 식량 작물 생산량, (다) 신재생 에너지 생산량, 충청권 시도 막대",
+  "vary": { "panels.0.mode": ["bars"], "panels.1.mode": ["bars"], "panels.2.mode": ["bars"] }
+ },
+ {
+  "id": "kst-bars-06", "app": "kstat",
+  "q": "전국 시도 산업별 취업자 구성 막대",
+  "vary": { "map.scale": [true, false] }
+ },
+ {
+  "id": "kst-bubble-01", "app": "kstat",
+  "q": "수도권 시군 인구 비례 원",
+  "vary": { "map.metro": ["split", "merge"] }
+ },
+ {
+  "id": "kst-bubble-02", "app": "kstat",
+  "q": "경기도 시군 인구 비례 원",
+  "vary": { "panels.0.mode": ["bubble"] }
+ },
+ {
+  "id": "kst-bubble-03", "app": "kstat",
+  "q": "전국 시도 지역 내 총생산 비례 원",
+  "vary": { "panels.0.mode": ["bubble"] }
+ },
+ {
+  "id": "kst-bubble-04", "app": "kstat",
+  "q": "수도권 시군 지역 내 총생산 비례 원",
+  "vary": { "map.metro": ["split", "merge"] }
+ },
+ {
+  "id": "kst-bubble-05", "app": "kstat",
+  "q": "(가) 인구, (나) 노령화 지수, 호남권 시군 비례 원",
+  "vary": { "panels.0.mode": ["bubble"], "panels.1.mode": ["bubble"] }
+ },
+ {
+  "id": "kst-bubble-06", "app": "kstat",
+  "q": "충청권 시군 인구 비례 원",
+  "vary": { "map.scale": [true, false] }
+ },
+ {
+  "id": "kst-범례-01", "app": "kstat",
+  "q": "(가) 산업별 취업자 구성, (나) 식량 작물 생산량, (다) 발전 설비 용량, 전국 시도 원그래프",
+  "vary": { "panels.0.mode": ["pie"], "panels.1.mode": ["pie"], "panels.2.mode": ["pie"] }
+ },
+ {
+  "id": "kst-범례-02", "app": "kstat",
+  "q": "(가) 산업별 취업자 구성, (나) 인구, (다) 노령화 지수, 전국 시도 비례 원",
+  "vary": { "panels.0.mode": ["pie"], "panels.1.mode": ["bubble"], "panels.2.mode": ["topbottom"] }
  }
 ]
