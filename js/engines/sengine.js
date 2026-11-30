@@ -29,9 +29,11 @@ const canSum=ind=>!!ind&&(SUMMABLE.has(ind.id)||Array.isArray(ind.parts));
 const MERGED={'12':['29','46']};
 function mergedRaw(ind,code,V){ const src=MERGED[code]; if(!src||!canSum(ind)) return null; const xs=src.map(c=>V[c]); if(xs.some(x=>x==null)) return null;
   if(xs.every(Array.isArray)) return xs[0].map((_,i)=>xs.reduce((a,x)=>a+(+x[i]>0?+x[i]:0),0)); if(xs.some(Array.isArray)) return null; return xs.reduce((a,x)=>a+(+x),0); }
-function valueOf(ind,code,vals){ const V=vals||ind.vals||{}; if(V[code]!=null) return +V[code]; const r=b2a()[code]; if(r!=null&&V[r]!=null) return +V[r]; const m=mergedRaw(ind,code,V); return m!=null&&!Array.isArray(m)?m:null; }
+/* 고친 값(panel.vals)은 원자료 위에 덧씌운다: 고친 지역만 바뀌고 나머지는 원자료 그대로 */
+function layer(ind,vals){ const O=(ind&&ind.vals)||{}; return vals&&typeof vals==='object'?Object.assign({},O,vals):O; }
+function valueOf(ind,code,vals){ const V=layer(ind,vals); if(V[code]!=null) return +V[code]; const r=b2a()[code]; if(r!=null&&V[r]!=null) return +V[r]; const m=mergedRaw(ind,code,V); return m!=null&&!Array.isArray(m)?m:null; }
 /* 합칠 수 없는 비율 지표를 전남광주 통합 시·도 지도에 쓰면 알린다 */
-function mergedWarn(ind,units,vals){ const V=vals||(ind&&ind.vals)||{}; return units.some(u=>MERGED[u.code]&&V[u.code]==null&&!canSum(ind))?['전남광주통합특별시는 비율 지표를 광주·전남에서 합칠 수 없어 비워 두었어요. 따로 보려면 바탕 지도의 경계 기준을 2026년 4월로 바꾸세요.']:[]; }
+function mergedWarn(ind,units,vals){ const V=layer(ind,vals); return units.some(u=>MERGED[u.code]&&V[u.code]==null&&!canSum(ind))?['전남광주통합특별시는 비율 지표를 광주·전남에서 합칠 수 없어 비워 두었어요. 따로 보려면 바탕 지도의 경계 기준을 2026년 4월로 바꾸세요.']:[]; }
 
 /* 지도 범위 안의 단위(칠하기 대상) */
 function unitsOf(map,L){
@@ -102,11 +104,13 @@ const SYM_MODES=['pie','bubble','bars'];
 const isSym=m=>SYM_MODES.includes(m);
 /* 조각 색: 흰색부터 진한 쪽으로(흑백 인쇄에서 이웃 조각이 구분되게) */
 const PART_FILL=['#ffffff','#d9d9d9','#9e9e9e','#5e5e5e','#2b2b2b','#bdbdbd'];
-const dark=f=>parseInt(f.slice(1,3),16)<0x80;
+const dark=f=>typeof f==='string'&&/^#[0-9a-fA-F]{6}$/.test(f)&&parseInt(f.slice(1,3),16)<0x80;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function spotOfUnit(spots,u,level){ return spots.find(s=>s.p&&(level==='sido'?s.p.k==='sido'&&s.p.c===u.code:s.p.k==='sgg'&&s.p.c===u.code)); }
-function partsOf(ind,code,vals){ const V=vals||ind.vals||{}; let a=V[code]; if(a==null){ const r=b2a()[code]; if(r!=null) a=V[r]; } if(a==null) a=mergedRaw(ind,code,V);
-  if(Array.isArray(a)) return a.map(x=>+x>0?+x:0); if(a!=null&&isFinite(+a)) return [+a]; return null; }
+function partsOf(ind,code,vals){ const V=layer(ind,vals); let a=V[code]; if(a==null){ const r=b2a()[code]; if(r!=null) a=V[r]; } if(a==null) a=mergedRaw(ind,code,V);
+  /* 조각 수는 지표의 parts 길이에 맞춘다(작업 파일의 긴 배열은 자르고, 짧으면 0으로 채움) */
+  const n=Array.isArray(ind.parts)?ind.parts.length:null;
+  if(Array.isArray(a)){ let b=a.map(x=>+x>0?+x:0); if(n!=null){ b=b.slice(0,n); while(b.length<n) b.push(0); } return b; } if(a!=null&&isFinite(+a)) return [+a]; return null; }
 /* 합계가 크면 시험지처럼 '천 톤'·'백만 명' 단위로 줄인다 */
 function scaleUnit(v,u){ const steps=/^천\s?/.test(u)?['천 ','백만 ','십억 ']:['','천 ','백만 ']; const base=u.replace(/^천\s?/,''); let k=0; while(v>=100000&&k<2){ v/=1000; k++; }
   return {v:fmt(v),u:(k||/^천/.test(u))?steps[k]+base:u}; }
