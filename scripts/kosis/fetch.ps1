@@ -179,6 +179,83 @@ function Get-PartMeta($ind, $codes) {
   foreach ($o in $by.Keys) { $all = $true; foreach ($c in $codes) { if (-not $by[$o].Contains($c)) { $all = $false; break } }; if ($all) { return $by[$o] } }
   return $null
 }
+# ── 조각(parts) 지표: 시도마다 값이 여러 개(산업 3종, 식량 작물 5종 …) ──
+# indicators.json: partsOf = item(항목이 조각) | obj(partObj번째 분류가 조각), parts = [{ko, expr}], expr은 그 축의 코드끼리 +,-만.
+# 결과 vals[시도 2자리 행안부 코드] = [조각 값 …](parts 순서). 합계 코드가 있으면 조각 합과 ±0.5% 안인지 본다.
+$SidoByName = @{
+  '서울'='11'; '서울특별시'='11'; '부산'='26'; '부산광역시'='26'; '대구'='27'; '대구광역시'='27'; '인천'='28'; '인천광역시'='28'
+  '광주'='29'; '광주광역시'='29'; '대전'='30'; '대전광역시'='30'; '울산'='31'; '울산광역시'='31'; '세종'='36'; '세종특별자치시'='36'
+  '경기'='41'; '경기도'='41'; '충북'='43'; '충청북도'='43'; '충남'='44'; '충청남도'='44'; '전남'='46'; '전라남도'='46'
+  '경북'='47'; '경상북도'='47'; '경남'='48'; '경상남도'='48'; '제주'='50'; '제주도'='50'; '제주특별자치도'='50'
+  '강원'='51'; '강원도'='51'; '강원특별자치도'='51'; '전북'='52'; '전라북도'='52'; '전북특별자치도'='52'
+}
+function Parse-Expr([string]$expr) {
+  if ($expr -notmatch '^\s*[A-Za-z0-9]+(\s*[+\-]\s*[A-Za-z0-9]+)*\s*$') { throw ('식을 읽지 못했어요(+,-만 쓸 수 있어요): ' + $expr) }
+  $terms = New-Object Collections.ArrayList; $sign = 1
+  foreach ($m in [regex]::Matches($expr, '[+\-]|[A-Za-z0-9]+')) {
+    if ($m.Value -eq '+') { $sign = 1 } elseif ($m.Value -eq '-') { $sign = -1 } else { [void]$terms.Add(@{ s = $sign; c = $m.Value }); $sign = 1 }
+  }
+  return ,$terms
+}
+function Plus-Url([string]$s) { return ([Uri]::EscapeDataString(($s -replace '\s', ''))).Replace('%2B', '+') }   # 여러 코드를 잇는 +는 그대로 둔다
+function Fetch-PartsIndicator($ind) {
+  $item = ([string]$ind['partsOf'] -eq 'item')
+  $objs = @($ind['objL']); $regionIdx = [int]$ind['regionObj']; $partIdx = if ($ind.ContainsKey('partObj')) { [int]$ind['partObj'] } else { 0 }
+  $u = 'https://kosis.kr/openapi/Param/statisticsParameterData.do?method=getList&apiKey=' + (Enc $key) +
+       '&orgId=' + $ind['orgId'] + '&tblId=' + $ind['tblId'] + '&itmId=' + (Plus-Url ([string]$ind['itmId'])) +
+       '&format=json&jsonVD=Y&prdSe=' + $ind['prdSe'] + '&newEstPrdCnt=3'   # 최근 3개 시점: 가장 최근이 비어 있으면(예: 식량 작물 속보치) 완전한 시점으로 물러난다
+  $n = 1; foreach ($o in $objs) { $u += '&objL' + $n + '=' + (Plus-Url ([string]$o)); $n++ }
+  $rows = Get-Kosis $u
+  $specs = @(); foreach ($p in $ind['parts']) { $specs += ,@{ ko = [string]$p['ko']; terms = (Parse-Expr ([string]$p['expr'])) } }
+  $used = @{}; foreach ($sp in $specs) { foreach ($t in $sp.terms) { $used[$t.c] = 1 } }
+  # 합계 코드: 빼기가 들어 있는 조각(예: 0-A-B-C)의 맨 앞 코드
+  $totalCode = $null; foreach ($sp in $specs) { $neg = $false; foreach ($t in $sp.terms) { if ($t.s -lt 0) { $neg = $true } }; if ($neg -and -not $totalCode) { $totalCode = $sp.terms[0].c } }
+  $data = @{}; $num = @{}; $unm = New-Object Collections.ArrayList; $skipped = 0; $via = @{}; $seenUnm = @{}
+  foreach ($r in $rows) {
+    $prd = [string]$r.PRD_DE
+    $raw = [string]$r.('C' + $regionIdx); $nm = [string]$r.('C' + $regionIdx + '_NM'); $nn = ($nm -replace '\s+', '')
+    $code = if ($item) { [string]$r.ITM_ID } else { [string]$r.('C' + $partIdx) }
+    if (-not $used.ContainsKey($code) -and $code -ne $totalCode) { continue }
+    if ($raw -in '00', '0000', '1110100A00' -or $nn -in '전국', '계', '합계') { $skipped++; continue }
+    if ($nn -match '전남광주') { $skipped++; continue }   # 통합 코드(12) 행은 버리고 옛 광주(24)·전남(36)을 쓴다
+    $reg = $null; if ($SidoByName.ContainsKey($nn)) { $reg = $SidoByName[$nn] }
+    if (-not $reg) { $k = $raw + ' ' + $nm; if (-not $seenUnm.ContainsKey($k)) { $seenUnm[$k] = 1; [void]$unm.Add($k) }; continue }
+    $via['name'] = 1 + [int]$via['name']
+    $d = 0.0
+    if (-not $data.ContainsKey($prd)) { $data[$prd] = @{}; $num[$prd] = @{} }
+    if (-not $data[$prd].ContainsKey($reg)) { $data[$prd][$reg] = @{} }
+    if ([double]::TryParse((([string]$r.DT) -replace ',', ''), [Globalization.NumberStyles]::Float, $Inv, [ref]$d)) { $data[$prd][$reg][$code] = [Math]::Round($d, 6); $num[$prd][$code] = 1 + [int]$num[$prd][$code] }
+    else { $data[$prd][$reg][$code] = $null }
+  }
+  # 가장 최근 시점부터 보며, 쓰는 코드가 모두 값을 갖고 시도가 17개인 시점을 고른다
+  $pick = $null
+  foreach ($prd in ($data.Keys | Sort-Object -Descending)) {
+    $okc = $true; foreach ($c in $used.Keys) { if (-not $num[$prd].ContainsKey($c)) { $okc = $false } }
+    if ($okc -and $data[$prd].Count -eq 17) { $pick = $prd; break }
+  }
+  if (-not $pick) { throw ('값이 모두 채워진 시점이 없어요(받은 시점: ' + (($data.Keys | Sort-Object -Descending) -join ',') + ')') }
+  $skipPrd = @($data.Keys | Where-Object { $_ -gt $pick }) -join ','
+  $warn = New-Object Collections.ArrayList
+  if ($skipPrd) { [void]$warn.Add(('더 최근 시점(' + $skipPrd + ')은 값이 비어 있어 ' + $pick + '를 썼어요.')) }
+  $vals = New-Object Collections.Specialized.OrderedDictionary; $noval = 0; $bad = New-Object Collections.ArrayList; $neg = New-Object Collections.ArrayList
+  foreach ($reg in ($data[$pick].Keys | Sort-Object)) {
+    $cell = $data[$pick][$reg]; $arr = @(); $sum = 0.0
+    foreach ($sp in $specs) {
+      $v = 0.0; foreach ($t in $sp.terms) { $x = $cell[$t.c]; if ($null -eq $x) { $noval++; $x = 0.0 }; $v += $t.s * $x }   # 값이 '-'(없음)이면 0으로 본다
+      $v = [Math]::Round($v, 6)
+      if ($v -lt 0) { [void]$neg.Add(('{0} {1} = {2}' -f $reg, $sp.ko, $v)); $v = 0.0 }
+      $arr += $v; $sum += $v
+    }
+    if ($totalCode -and $null -ne $cell[$totalCode]) { $tot = [double]$cell[$totalCode]; if ($tot -ne 0 -and [Math]::Abs($sum - $tot) -gt 0.005 * [Math]::Abs($tot)) { [void]$bad.Add(('{0}: 조각 합 {1} ≠ 합계 {2}' -f $reg, [Math]::Round($sum, 2), $tot)) } }
+    $vals[$reg] = $arr
+  }
+  if ($neg.Count) { [void]$warn.Add(('음수 조각을 0으로 바꿨어요 ' + $neg.Count + '곳: ' + (($neg | Select-Object -First 4) -join ', '))) }
+  foreach ($b in $bad) { [void]$warn.Add($b) }
+  if (-not $totalCode) { [void]$warn.Add('표에 합계가 없어 조각 합과 합계를 비교하지 못했어요.') }
+  $orgNm = Get-OrgName $ind ([string]$rows[0].TBL_NM)
+  return @{ ind = $ind; vals = $vals; year = $pick.Substring(0, 4); unm = $unm; skipped = $skipped; noval = $noval; merged = 0; via = $via; parts = @($specs | ForEach-Object { $_.ko }); partsReady = $true; org = $orgNm; rows = $rows.Count; footnote = $(if ($ind.ContainsKey('footnote')) { [string]$ind['footnote'] } else { $null }); warn = $warn }
+}
+
 function Fetch-Indicator($ind, [string]$yr = '') {
   $per = if ($yr) { '&startPrdDe=' + $yr + '&endPrdDe=' + $yr } else { '&newEstPrdCnt=1' }
   $u = 'https://kosis.kr/openapi/Param/statisticsParameterData.do?method=getList&apiKey=' + (Enc $key) +
@@ -253,7 +330,7 @@ $need = $want
 $got = @{}; $fail = @()
 foreach ($id in $need) {
   $ind = $byId[$id]
-  try { $got[$id] = Fetch-Indicator $ind; Write-Host ("받음  {0,-20} {1}행  {2}" -f $id, $got[$id].rows, $got[$id].year) }
+  try { $got[$id] = if ($ind.ContainsKey('partsOf')) { Fetch-PartsIndicator $ind } else { Fetch-Indicator $ind }; Write-Host ("받음  {0,-20} {1}행  {2}" -f $id, $got[$id].rows, $got[$id].year) }
   catch { $fail += $id; Write-Host ("실패  {0,-20} {1}" -f $id, (Mask ([string]$_))) }
 }
 # 파생 지표
@@ -285,6 +362,7 @@ foreach ($id in $want) {
   $totUnm += $g.unm.Count
   foreach ($x in ($g.unm | Select-Object -First 12)) { Write-Host ('    못 맞춤: ' + $x) }
   if ($g.unm.Count -gt 12) { Write-Host ("    … 외 {0}개" -f ($g.unm.Count - 12)) }
+  if ($g.ContainsKey('warn')) { foreach ($w in $g.warn) { Write-Host ('    주의: ' + $w) } }
 }
 
 # ── data\kstat.js 쓰기(-Only이면 기존 지표는 그대로 두고 받은 것만 바꾼다) ──
@@ -303,7 +381,8 @@ foreach ($id in $want) {
   if ($i.ContainsKey('alias')) { $e['alias'] = @($i['alias']) }
   $e['src'] = $g.org; $e['tbl'] = [string]$i['tblId']; $e['itm'] = [string]$i['itmId']; $e['got'] = $today
   if ($i.ContainsKey('note')) { $e['note'] = $i['note'] }
-  if ($g.parts.Count) { $e['parts'] = @($g.parts); $pv = New-Object Collections.Specialized.OrderedDictionary
+  if ($g.ContainsKey('partsReady')) { $e['parts'] = @($g.parts); $e['vals'] = $g.vals; if ($g.footnote) { $e['footnote'] = $g.footnote } }
+  elseif ($g.parts.Count) { $e['parts'] = @($g.parts); $pv = New-Object Collections.Specialized.OrderedDictionary
     foreach ($c in $g.vals.Keys) { $pv[$c] = @($g.partKeys | ForEach-Object { if ($g.vals[$c].ContainsKey($_)) { $g.vals[$c][$_] } else { $null } }) }
     $e['vals'] = $pv } else { $e['vals'] = $g.vals }
   if ($i.ContainsKey('flow') -and $i['flow']) { $e['flow'] = $true }

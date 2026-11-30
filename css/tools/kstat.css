@@ -66,7 +66,7 @@
 .t-kstat .ksrow input[type=number]{max-width:5.5em}
 .t-kstat .ksadv{display:flex;flex-direction:column;gap:8px}
 .t-kstat .kscol{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted)}
-.t-kstat .ksdata>summary{cursor:pointer;font-size:12.5px;color:var(--ink);font-weight:500}
+.t-kstat .kspickd>summary,.t-kstat .ksdata>summary{cursor:pointer;font-size:12.5px;color:var(--ink);font-weight:500}
 .t-kstat .ksvals{margin-top:6px;display:flex;flex-direction:column;gap:6px}
 .t-kstat .ksvwrap{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:6px}
 .t-kstat .ksvwrap table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
@@ -80,3 +80,9 @@
 .t-kstat .ksnote{padding:0 14px 14px}
 .t-kstat .ksrow>span{width:3.4em}
 .t-kstat .ksrow.ksck>span{width:auto}
+.t-kstat .ksunits{padding:6px 8px;background:var(--pane-2);border-radius:6px}
+.t-kstat .kspick{margin-top:6px;display:flex;flex-direction:column;gap:6px}
+.t-kstat .kspicklist{max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:4px 8px;display:grid;grid-template-columns:repeat(2,1fr);gap:2px 8px;font-size:12.5px}
+.t-kstat .kspicklist label{display:flex;gap:5px;align-items:center;cursor:pointer}
+.t-kstat .ksvwrap td input[type=number]{width:6em}
+.t-kstat .ksvwrap th{white-space:nowrap}
