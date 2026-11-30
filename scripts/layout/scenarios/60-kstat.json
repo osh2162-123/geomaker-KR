@@ -1,0 +1,142 @@
+[
+ {
+  "id": "kst-전국-01", "app": "kstat",
+  "q": "전국 시도별 합계 출산율 5단계 높음 낮음",
+  "vary": { "panels.0.mode": ["topbottom", "cond", "ordinal", "interval"] }
+ },
+ {
+  "id": "kst-전국-02", "app": "kstat",
+  "q": "전국 시도 인구 비례 원",
+  "vary": { "panels.0.mode": ["bubble", "topbottom", "ordinal"], "map.level": ["sido", "sgg"] }
+ },
+ {
+  "id": "kst-전국-03", "app": "kstat",
+  "q": "전국 시도별 합계 출산율 5단계 높음 낮음",
+  "vary": { "map.level": ["sido", "sgg"], "foot.show": [true, false], "foot.verNote": [true, false] }
+ },
+ {
+  "id": "kst-전국-04", "app": "kstat",
+  "q": "전국 시도 인구 비례 원",
+  "vary": { "map.scale": [true, false], "map.metro": ["split", "merge"] }
+ },
+ {
+  "id": "kst-수도권-01", "app": "kstat",
+  "q": "수도권 시군 1인 가구 비율 3단계 구간",
+  "vary": { "map.metro": ["split", "merge"], "panels.0.mode": ["interval", "ordinal", "topbottom", "cond"] }
+ },
+ {
+  "id": "kst-수도권-02", "app": "kstat",
+  "q": "수도권 시군 고령 인구 비율 상위 3개 하위 3개",
+  "vary": { "map.metro": ["split", "merge"], "map.level": ["sgg", "sido"] }
+ },
+ {
+  "id": "kst-수도권-03", "app": "kstat",
+  "q": "(가) 노령화 지수, (나) 외국인 주민 비율, 수도권 시군 상위 5개 하위 5개",
+  "vary": { "map.metro": ["split", "merge"], "panels.1.mode": ["topbottom", "cond"] }
+ },
+ {
+  "id": "kst-경남-01", "app": "kstat",
+  "q": "경상남도 시군별 노령화 지수 상위 5개·하위 5개 지역",
+  "vary": { "panels.0.mode": ["topbottom", "ordinal", "interval", "cond"], "foot.notes": [["* 다음 글자는 각주 줄이 지도 아래쪽·범례·축척 막대와 겹치는지 확인하기 위해 일부러 길게 만든 가상 시험 문장이다. 두 번째 줄도 길게 넘어가며, 지표의 정의나 계산 방식, 시점 같은 사실을 주장하지 않는다. 자료: 사이트에 미리 들어 있는 통계."], []] }
+ },
+ {
+  "id": "kst-경남-02", "app": "kstat",
+  "q": "(가) 노령화 지수, (나) 외국인 주민 비율, 경상남도 시군 상위 5개 하위 5개",
+  "vary": { "map.level": ["sgg", "sido"], "panels.1.mode": ["topbottom", "ordinal"] }
+ },
+ {
+  "id": "kst-경남-03", "app": "kstat",
+  "q": "(가) 노령화 지수, (나) 외국인 주민 비율, (다) 1인 가구 비율, 경상남도 시군 상위 5개 하위 5개",
+  "vary": { "panels.0.mode": ["topbottom", "cond"], "panels.2.mode": ["ordinal", "interval"] }
+ },
+ {
+  "id": "kst-경남-04", "app": "kstat",
+  "q": "경상남도 시군 인구 상위 5위까지 칠하기",
+  "vary": { "map.scale": [true, false], "foot.show": [true, false] }
+ },
+ {
+  "id": "kst-강원-01", "app": "kstat",
+  "q": "강원도 시군 고령 인구 비율 상위 3개 하위 3개",
+  "vary": { "map.level": ["sgg", "sido"], "panels.0.mode": ["topbottom", "ordinal", "interval", "cond"] }
+ },
+ {
+  "id": "kst-강원-02", "app": "kstat",
+  "q": "강원도 시군별 노령화 지수 상위 5개·하위 5개 지역",
+  "vary": { "map.ver": ["a", "b"], "map.scale": [true, false] }
+ },
+ {
+  "id": "kst-전남광주-01", "app": "kstat",
+  "q": "전남광주 시군 인구 상위 5위까지 칠하기",
+  "vary": { "map.metro": ["split", "merge"], "panels.0.mode": ["cond", "topbottom"] }
+ },
+ {
+  "id": "kst-전남광주-02", "app": "kstat",
+  "q": "전라남도 광주광역시 시군 노령화 지수 상위 5개 하위 5개",
+  "vary": { "map.metro": ["split", "merge"] }
+ },
+ {
+  "id": "kst-전남광주-03", "app": "kstat",
+  "q": "전남광주 시군 1인 가구 비율 3단계 구간",
+  "vary": { "foot.notes": [["* 경계 기준(4월·7월) 정보를 담는 각주 줄이 아랫줄에서 여러 줄로 넘어가도 그림이나 범례와 겹치지 않는지 확인하는 긴 검사 문장이며, 행정 구역 개편의 구체 내용을 주장하지 않는 가상 시험 문구이다."], []] }
+ },
+ {
+  "id": "kst-전남광주-04", "app": "kstat",
+  "q": "전남광주 시군 노령화 지수 상위 5개 하위 5개",
+  "vary": { "map.metro": ["split", "merge"] }
+ },
+ {
+  "id": "kst-전남광주-05", "app": "kstat",
+  "q": "전라남도 광주광역시 시군 1인 가구 비율 3단계 구간",
+  "vary": { "foot.notes": [["* 경계 기준(4월·7월) 정보를 담는 각주 줄이 아랫줄에서 여러 줄로 넘어가도 그림이나 범례와 겹치지 않는지 확인하는 긴 검사 문장이며, 행정 구역 개편의 구체 내용을 주장하지 않는 가상 시험 문구이다."], []] }
+ },
+ {
+  "id": "kst-방식-01", "app": "kstat",
+  "q": "영남권 시도 산업별 취업자 원그래프",
+  "vary": { "panels.0.mode": ["pie", "bars", "bubble"] }
+ },
+ {
+  "id": "kst-방식-02", "app": "kstat",
+  "q": "호남권 식량 작물 원그래프",
+  "vary": { "panels.0.mode": ["pie", "bars", "bubble"] }
+ },
+ {
+  "id": "kst-방식-03", "app": "kstat",
+  "q": "전국 시도별 합계 출산율",
+  "vary": { "panels.0.mode": ["topbottom", "cond", "ordinal", "interval"] }
+ },
+ {
+  "id": "kst-방식-04", "app": "kstat",
+  "q": "경기도 시군 1인 가구 비율 3단계 구간",
+  "vary": { "panels.0.mode": ["bubble", "interval"], "map.metro": ["split", "merge"] }
+ },
+ {
+  "id": "kst-패널-01", "app": "kstat",
+  "q": "충청남도 시군 인구 상위 5위까지 칠하기",
+  "vary": { "panels.0.mode": ["cond", "topbottom", "ordinal"] }
+ },
+ {
+  "id": "kst-패널-02", "app": "kstat",
+  "q": "(가) 노령화 지수, (나) 외국인 주민 비율, 충청남도 시군 상위 5개 하위 5개",
+  "vary": { "map.scale": [true, false], "panels.0.mode": ["topbottom", "cond"] }
+ },
+ {
+  "id": "kst-패널-03", "app": "kstat",
+  "q": "(가) 노령화 지수, (나) 외국인 주민 비율, (다) 1인 가구 비율, 전국 시도 상위 5개 하위 5개",
+  "vary": { "map.level": ["sido", "sgg"], "foot.show": [true, false] }
+ },
+ {
+  "id": "kst-각주-01", "app": "kstat",
+  "q": "전국 시도별 합계 출산율 5단계 높음 낮음",
+  "vary": { "foot.notes": [["* 아랫줄(각주)이 두 줄 이상 넘어갈 때 그림·범례·축척과 겹치지 않는지 확인하는 긴 시험 문장이다. 값의 반올림이나 표시 자리수 같은 계산 방법을 주장하지 않으며, 자료 출처만 사이트에 미리 들어 있는 통계임을 적는다.", "** 지도의 경계는 행정안전부 기준이고 울릉도·독도 삽입은 본도와 축척을 달리해 그렸다."], []], "foot.verNote": [true, false] }
+ },
+ {
+  "id": "kst-각주-02", "app": "kstat",
+  "q": "영남권 시도 산업별 취업자 원그래프",
+  "vary": { "foot.notes": [["* 원그래프·지시선이 놓이는 여백과 각주 줄이 겹치지 않는지 확인하기 위한 긴 시험 문장이다. 원의 크기나 비율 계산 방법을 주장하지 않으며, 자료는 사이트에 미리 들어 있는 통계라는 사실만 적는다."], []] }
+ },
+ {
+  "id": "kst-각주-03", "app": "kstat",
+  "q": "전국 시도 인구 비례 원",
+  "vary": { "foot.notes": [["* 축척 막대와 울릉도·독도 상자 유무에 따라 아랫줄과 그림의 관계가 깨지지 않는지 보는 긴 시험 문장이다. 비례 원의 크기나 지름 계산에 대한 설명은 넣지 않았고, 가상 문구이다."], []], "map.width": [65, 45] }
+ }
+]

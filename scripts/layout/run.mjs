@@ -26,6 +26,7 @@ for(const f of opt.files.flatMap(listJson)){ let arr; try{ arr=JSON.parse(fs.rea
   if(!Array.isArray(arr)) arr=arr.scenarios||[];
   for(const sc of arr){ if(!sc.id||!sc.app){ console.error('id·app 없는 시나리오:',f,JSON.stringify(sc).slice(0,80)); process.exit(2); } for(const s of expand(sc)){ if(seen.has(s.id)){ console.error('id 중복:',s.id); process.exit(2); } seen.add(s.id); s.file=path.basename(f); scen.push(s); } } }
 if(opt.only) scen=scen.filter(s=>s.app===opt.only);
+else scen=scen.filter(s=>s.app!=='kstat'); // Map scenarios use kstat.mjs.
 /* 같은 문장끼리 붙여서 실행(문장 해석은 한 번만) */
 scen.sort((a,b)=>(a.app+'|'+(a.q||'')).localeCompare(b.app+'|'+(b.q||'')));
 console.log(`시나리오 ${scen.length}개`);

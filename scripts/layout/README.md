@@ -1,5 +1,13 @@
 # scripts/layout — 그래프 겹침 검사(묶음 E)
 
+## 한국 통계 지도 K6와 합성 등치선 시험
+
+`node scripts/layout/kstat.mjs`는 `scenarios/60-kstat.json`을 실행한다. `--snap ../kstat-layout-base.json`, `--cmp ../kstat-layout-base.json`, `--out`, `--png all|fail|none`을 지원한다. 결과와 그림은 기본 `../layout-out-kstat/`에 저장된다. T(글자), L(범례), S(기호, 비례 원 제외), X(지시선), O(쪽 밖), B(축척·섬 상자 경계), G(간격 경고)를 0.05mm 기준으로 판정한다. `selftest.mjs`에는 기존 그래프 9건과 지도 양성·음성 8건이 있다.
+
+엔진 `SM.compose(doc).geom`은 쪽 mm 좌표의 패널·범례·축척·섬 상자·기호·지점·지시선을 제공한다. 범례 안에 정상적으로 들어간 범례 글자와 비례 원끼리의 겹침은 허용한다. 글자 상자는 LG 측정값을 사용한다. 회전 등치선 글자는 보수적인 상자로 검사하며, 해안선 자체와의 글자 충돌은 화면 검사도 병행한다.
+
+등치선은 UI에 연결하지 않은 엔진 방식 `iso`다. `panel.pts=[{lat,lon,v}]`, `step`, `date`, `label:'end'|'inline'`을 받는다. `fixtures/iso-*.json`은 식으로 만든 시험 지점이며 실제 관측 자료가 아니다. 남한 0.05도 격자, 선형 추세를 뺀 잔차의 IDW², 3×3 가중 평균, 마칭 스퀘어를 사용한다. 선형 추세를 보존해 격자 가장자리 왜곡을 줄인다. GRS80 UTM-K로 투영한 선은 남한 육지에서 잘라 SVG clipPath로 한 번 더 제한한다。날짜는 평년의 1월 1일부터 센 일수로 보간한다. 실제 관측 자료 연결은 D3 결정 후 별도 작업이다.
+
 배포 파일이 아니다(도장 대상 아님). Node 내장 모듈과 이 PC의 크롬만 쓴다.
 
 ## 실행
