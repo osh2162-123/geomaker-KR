@@ -53,7 +53,7 @@ function cleanPanel(p){
   if(isClimate(q.key)){
     q.mode='iso'; q.pts=climatePoints(q.key);
     q.step=typeof p.step==='number'&&Number.isFinite(p.step)&&p.step>0?p.step:null;
-    q.label=p.label==='inline'?'inline':'end'; q.isoBounds=p.isoBounds===true;
+    q.label=p.label==='inline'?'inline':'end'; q.isoBounds=p.isoBounds===true; q.isoFill=p.isoFill===true;
     q.title=typeof p.title==='string'?p.title.slice(0,20):null;
     return q;
   }
@@ -224,7 +224,8 @@ function panelBox(P,i){
     const position=h('select',{'aria-label':'값 글자 위치'},h('option',{value:'end'},'선 끝'),h('option',{value:'inline'},'선 위')); position.value=P.label;
     position.addEventListener('change',()=>{P.label=position.value;changed();});
     const bounds=h('input',{type:'checkbox','aria-label':'시·도 경계 표시'}); bounds.checked=P.isoBounds===true; bounds.addEventListener('change',()=>{P.isoBounds=bounds.checked;changed();});
-    box.append(h('div',{'data-adv':true},h('label',{class:'ksrow'},h('span',null,'값 글자 위치'),position),h('label',{class:'ksrow'},bounds,'시·도 경계 표시')));
+    const fill=h('input',{type:'checkbox','aria-label':'등치선 사이 회색 채우기'}); fill.checked=P.isoFill===true; fill.addEventListener('change',()=>{P.isoFill=fill.checked;changed();});
+    box.append(h('div',{'data-adv':true},h('label',{class:'ksrow'},h('span',null,'값 글자 위치'),position),h('label',{class:'ksrow'},fill,'등치선 사이 회색 채우기'),h('label',{class:'ksrow'},bounds,'시·도 경계 표시')));
     box.append(h('p',{class:'note kssrc'},'출처: 기상청 · '+NORMALS.period+'년 평년값'));
     return box;
   }
