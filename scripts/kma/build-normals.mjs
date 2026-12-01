@@ -3,7 +3,7 @@
    - 파일 구분: 4번째 줄 '검색구분'(연별/월별/계절별) + 6번째 줄 '기간' 뒤 토큰(01월·08월·여름·겨울)
    - 헤더는 '지점명,'으로 시작하는 줄. 평균기온/강수량 열만 쓴다. 값은 trim, 빈칸 null.
    - 지점 id는 CSV의 지점번호 = stations.json의 id. stations.json에 없는 지점은 좌표 없음 목록으로 보고.
-   - t_range=t_aug−t_jan, p_conc=p_summer÷p_year×100 (둘 다 소수 1자리). skip:[115](울릉도). */
+   - t_range=t_aug−t_jan, p_conc=p_summer÷p_year×100 (둘 다 소수 1자리). skip:[115,782](울릉도·성판악, 원자료는 유지). */
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -106,7 +106,8 @@ const noCoord = Object.keys(data).filter(id => hasAny(Number(id)) && !stById.get
   .map(id => `${id}(${data[id].name})`).sort((a, b) => Number(a.split('(')[0]) - Number(b.split('(')[0]));
 
 const built = new Date().toLocaleDateString('sv-SE'); /* 로컬 날짜 YYYY-MM-DD */
-const out = `(window.GMDATA=window.GMDATA||{})["knormals"]=${JSON.stringify({ src: "기상청", period: "1991~2020", built, stations, skip: [115], vars })};\n(window.GMVER=window.GMVER||{})["knormals"]="0000000000";\n`;
+const skipNote = {"115":"울릉도(지도 상자 안 따로 표시)","782":"성판악(해발 760m 산지 관측소, 제주 평지 분포를 왜곡)"};
+const out = `(window.GMDATA=window.GMDATA||{})["knormals"]=${JSON.stringify({ src: "기상청", period: "1991~2020", built, stations, skip: [115,782], skipNote, vars })};\n(window.GMVER=window.GMVER||{})["knormals"]="0000000000";\n`;
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, out, 'utf8');
 
