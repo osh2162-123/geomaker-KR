@@ -20,6 +20,13 @@ SM.setStat(STAT);
 const HAS=!!KM.data()&&!!STAT&&!!STAT.ind;
 const IND=(STAT&&STAT.ind)||{};
 const hasOwn=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const NORMALS=(window.GMDATA&&window.GMDATA.knormals)||{stations:[],skip:[],vars:{}};
+const CLIMATE=NORMALS.vars||{};
+const isClimate=id=>hasOwn(CLIMATE,id);
+function climatePoints(id){ const skip=new Set((NORMALS.skip||[]).map(String)), vals=CLIMATE[id].vals||{};
+  return (NORMALS.stations||[]).filter(s=>!skip.has(String(s.id))&&Number.isFinite(vals[s.id])&&Number.isFinite(s.lat)&&Number.isFinite(s.lon))
+    .map(s=>({n:s.n,lat:s.lat,lon:s.lon,v:vals[s.id]})); }
+const CLIMATE_LIST=Object.entries(CLIMATE).map(([id,i])=>({id,ko:i.ko,unit:i.unit,alias:[],parts:false}));
 /* 지도에 쓸 수 있는 지표: 값이 하나인 것, 그리고 구성(조각) 자료가 있는 것(parts). 유선도용 flow는 다음 묶음 */
 const LIST=Object.entries(IND).filter(([id,i])=>i&&!i.flow).map(([id,i])=>({id,ko:i.ko,level:i.level,unit:i.unit,alias:i.alias||[],parts:Array.isArray(i.parts)}));
 const isParts=id=>hasOwn(IND,id)&&Array.isArray(IND[id].parts);
@@ -43,6 +50,13 @@ function freshDoc(){
 }
 function cleanPanel(p){
   p=p&&typeof p==='object'?p:{}; const q=SM.freshPanel(okKey(p.key)?p.key:'');
+  if(isClimate(q.key)){
+    q.mode='iso'; q.pts=climatePoints(q.key);
+    q.step=typeof p.step==='number'&&Number.isFinite(p.step)&&p.step>0?p.step:null;
+    q.label=p.label==='inline'?'inline':'end'; q.isoBounds=p.isoBounds===true;
+    q.title=typeof p.title==='string'?p.title.slice(0,20):null;
+    return q;
+  }
   if(ALL_MODES.some(m=>m[0]===p.mode)) q.mode=p.mode;
   if(['outside','inside'].includes(p.place)) q.place=p.place;   /* 자동은 값 없음 */
   if(Array.isArray(p.pick)){ const pk=p.pick.map(String).filter(c=>/^\d{2,5}$/.test(c)).slice(0,300); q.pick=pk.length?pk:null; }
@@ -123,10 +137,11 @@ async function loadFonts(){
 const toNum=s=>{ const v=parseFloat(String(s).replace(/,/g,'')); return isFinite(v)?v:null; };
 function indSelect(P,onPick){
   const sel=h('select',{'aria-label':'지표'});
-  if(!hasInd(P.key)) sel.append(h('option',{value:P.key||''},P.key?`(없는 지표: ${P.key})`:'지표를 고르세요'));
+  if(!hasInd(P.key)&&!isClimate(P.key)) sel.append(h('option',{value:P.key||''},P.key?`(없는 지표: ${P.key})`:'지표를 고르세요'));
   for(const [lv,name] of [['sgg','시·군·구 단위 지표'],['sido','시·도 단위 지표']]){
     const g=h('optgroup',{label:name}); for(const i of LIST.filter(x=>x.level===lv&&!x.parts)) g.append(h('option',{value:i.id},i.ko+(i.unit?` (${i.unit})`:''))); if(g.children.length) sel.append(g); }
   { const g=h('optgroup',{label:'구성(조각) 지표 · 원그래프·막대'}); for(const i of LIST.filter(x=>x.parts)) g.append(h('option',{value:i.id},i.ko+(i.unit?` (${i.unit})`:''))); if(g.children.length) sel.append(g); }
+  { const g=h('optgroup',{label:'기후 평년값'}); for(const [id,i] of Object.entries(CLIMATE)) g.append(h('option',{value:id},i.ko+' ('+i.unit+')')); if(g.children.length) sel.append(g); }
   sel.value=P.key; sel.addEventListener('change',()=>onPick(sel.value)); return sel;
 }
 function setMode(P,m){
@@ -186,18 +201,33 @@ function valuesTable(P){
   return box;
 }
 function panelBox(P,i){
-  const e=IND[P.key]; const many=doc.panels.length>1;
+  const climate=isClimate(P.key), e=climate?CLIMATE[P.key]:IND[P.key]; const many=doc.panels.length>1;
   const head=h('div',{class:'kshead'},h('b',null,many?`지도 ${SM.PANEL_KO[i]}`:'지도'),
-    e?h('span',{class:'kstag'},Array.isArray(e.parts)?'구성 지표':(e.level==='sido'?'시·도 단위':'시·군·구 단위')):null,
-    many?h('button',{class:'btn small',type:'button',onclick:()=>{ doc.panels.splice(i,1); changed(); renderPanels(); }},'삭제'):null);
+    e?h('span',{class:'kstag'},climate?'기후 평년값':Array.isArray(e.parts)?'구성 지표':(e.level==='sido'?'시·도 단위':'시·군·구 단위')):null,
+    many?h('button',{class:'btn small',type:'button',onclick:()=>{ doc.panels.splice(i,1); climateFoot(); changed(); renderPanels(); syncForm(); }},'삭제'):null);
   const pick=h('label',{class:'ksrow'},h('span',null,'지표'),indSelect(P,id=>{ P.key=id; P.vals=null; P.breaks=null; P.pick=null; const ie=IND[id];
-    if(isParts(id)){ if(!SYMS.some(m=>m[0]===P.mode)) P.mode='pie'; doc.map.level='sido'; }   /* 조각 지표는 시·도 단위 기호 지도가 기본 */
-    else{ if(P.mode==='pie'||P.mode==='bars') setMode(P,'topbottom'); if(i===0&&ie&&ie.level==='sido'&&doc.map.level==='sgg') doc.map.level='sido'; }
-    changed(); renderPanels(); syncForm(); }));
-  const modeList=isParts(P.key)?SYMS:[...MODES,['bubble','비례 원']];
+    if(isClimate(id)) Object.assign(P,cleanPanel({key:id}));
+    else if(isParts(id)){ delete P.pts; delete P.step; delete P.isoBounds; if(!SYMS.some(m=>m[0]===P.mode)) P.mode='pie'; doc.map.level='sido'; }   /* 조각 지표는 시·도 단위 기호 지도가 기본 */
+    else{ if(P.mode==='iso'){ delete P.pts; delete P.step; delete P.isoBounds; P.label=null; } if(P.mode==='iso'||P.mode==='pie'||P.mode==='bars') setMode(P,'topbottom'); if(i===0&&ie&&ie.level==='sido'&&doc.map.level==='sgg') doc.map.level='sido'; }
+    climateFoot(); changed(); renderPanels(); syncForm(); }));
+  const modeList=climate?[['iso','등치선']]:isParts(P.key)?SYMS:[...MODES,['bubble','비례 원']];
   const seg=h('div',{class:'ksseg',role:'group','aria-label':'칠하는 방식',style:`grid-template-columns:repeat(${modeList.length},1fr)`});
   for(const [m,lb] of modeList) seg.append(h('button',{type:'button','aria-pressed':String(P.mode===m),onclick:()=>{ setMode(P,m); changed(); renderPanels(); }},lb));
   const box=h('div',{class:'kspanel'},head,pick,seg,h('p',{class:'note kshelp'},MODE_HELP[P.mode]||''));
+  if(climate){
+    const interval=h('select',{'aria-label':'선 간격'},h('option',{value:'auto'},'자동'),h('option',{value:'custom'},'직접'));
+    interval.value=P.step?'custom':'auto';
+    const step=h('input',{type:'number',min:'0.01',step:'any',value:P.step||'',hidden:!P.step,'aria-label':'직접 정한 선 간격'});
+    interval.addEventListener('change',()=>{ step.hidden=interval.value==='auto'; P.step=step.hidden?null:(toNum(step.value)>0?toNum(step.value):1); step.value=P.step||''; changed(); });
+    step.addEventListener('change',()=>{ const v=toNum(step.value); if(v>0){P.step=v;changed();}else{step.value=P.step||'';toast('선 간격은 0보다 큰 수로 적어 주세요.');} });
+    box.append(h('label',{class:'ksrow'},h('span',null,'선 간격'),interval,step,h('em',null,e.unit)));
+    const position=h('select',{'aria-label':'값 글자 위치'},h('option',{value:'end'},'선 끝'),h('option',{value:'inline'},'선 위')); position.value=P.label;
+    position.addEventListener('change',()=>{P.label=position.value;changed();});
+    const bounds=h('input',{type:'checkbox','aria-label':'시·도 경계 표시'}); bounds.checked=P.isoBounds===true; bounds.addEventListener('change',()=>{P.isoBounds=bounds.checked;changed();});
+    box.append(h('div',{'data-adv':true},h('label',{class:'ksrow'},h('span',null,'값 글자 위치'),position),h('label',{class:'ksrow'},bounds,'시·도 경계 표시')));
+    box.append(h('p',{class:'note kssrc'},'출처: 기상청 · '+NORMALS.period+'년 평년값'));
+    return box;
+  }
   const num=(val,min,max,fn,label)=>{ const inp=h('input',{type:'number',min,max,step:1,value:val==null?'':val,'aria-label':label}); inp.addEventListener('input',()=>{ const v=Math.round(toNum(inp.value)); if(v>=min&&v<=max){ fn(v); changed(); } }); return inp; };
   if(P.mode==='topbottom') box.append(h('label',{class:'ksrow'},h('span',null,'개수'),num(P.n,1,10,v=>{ P.n=v; },'상위·하위 개수'),h('em',null,'개씩')));
   if(P.mode==='cond'){
@@ -240,6 +270,12 @@ function renderPanels(keepOpen){
   host.textContent=''; doc.panels.forEach((P,i)=>{ const b=panelBox(P,i); host.append(b); if(open[i]){ const d=b.querySelector('.ksdata'); d.open=true; if(!d.querySelector('.ksvals')) d.append(valuesTable(P)); } });
   $('#ksAdd').hidden=doc.panels.length>=3;
 }
+const NORMAL_NOTE='* 1991~2020년의 평년값임.';
+function climateFoot(){
+  const f=doc.foot, on=doc.panels.some(P=>isClimate(P.key));
+  if(on){ if(!f.notes.includes(NORMAL_NOTE)) f.notes.push(NORMAL_NOTE); if(f.src==null) f.src='기상청'; f.verNote=false; }
+  else{ if(f.notes.includes(NORMAL_NOTE)) f.verNote=true; f.notes=f.notes.filter(n=>n!==NORMAL_NOTE); if(f.src==='기상청') f.src=null; }
+}
 $('#ksAdd').addEventListener('click',()=>{ if(doc.panels.length>=3) return; const last=doc.panels[doc.panels.length-1]; const P=cleanPanel(Object.assign({},last,{vals:null,title:null,label:last.label})); doc.panels.push(P); changed(); renderPanels(); });
 
 /* ───────── 바탕 지도·아랫줄 ───────── */
@@ -279,14 +315,15 @@ const SYN={aged_ratio:['고령화율','고령화','고령 인구','고령인구'
   farm_pop_ratio:['농가 인구 비율','농가 인구','농가인구','농가'],paddy_area:['논 면적','논면적','논'],fiscal_indep:['재정자립도','재정 자립도','재정자립'],grdp:['지역내총생산','지역 내 총생산','GRDP','지역총생산'],
   mfg_shipment:['제조업 출하액','출하액'],mfg_workers:['제조업 종사자','제조업 종사자 수'],density_sido:['인구 밀도','인구밀도'],
   industry3:['산업별 취업자','산업 구조','1차 2차 3차','산업별 구성','취업자 구성','산업별 종사자 구성'],food_crops:['식량 작물','식량작물','곡물 생산','작물별 생산량','쌀 생산'],
-  renewables:['신재생','신재생 에너지','신재생에너지','재생 에너지','태양광','풍력'],power_capacity:['발전 설비','발전설비','발전 설비 용량']};
+  renewables:['신재생','신재생 에너지','신재생에너지','재생 에너지','태양광','풍력'],t_year:['연평균기온','평균 기온'],t_jan:['1월 기온','일월 평균 기온'],t_aug:['8월 기온','팔월 평균 기온'],t_winter:['겨울 기온'],t_range:['연교차','기온 연교차'],p_year:['연강수량','연간 강수량'],p_summer:['여름철 강수량'],p_winter:['겨울철 강수량'],p_conc:['집중률','여름철 강수 집중률'],power_capacity:['발전 설비','발전설비','발전 설비 용량']};
 const nz=s=>String(s).replace(/\s+/g,'');
-function nameTable(){ const out=[]; for(const i of LIST){ const names=[i.ko,...(i.alias||[]),...(SYN[i.id]||[])]; for(const n of names) if(n&&n.length>=2) out.push({id:i.id,n,k:nz(n)}); } return out.sort((a,b)=>b.k.length-a.k.length); }
+function nameTable(){ const out=[]; for(const i of [...LIST,...CLIMATE_LIST]){ const names=[i.ko,...(i.alias||[]),...(SYN[i.id]||[])]; for(const n of names) if(n&&n.length>=2) out.push({id:i.id,n,k:nz(n)}); } return out.sort((a,b)=>b.k.length-a.k.length); }
 /* 문장 조각에서 지표를 긴 이름부터 찾는다. 반환: 찾은 지표와 그 자리를 지운 문장 */
 function findInds(seg){
   const t=nz(seg); const hits=[]; let rest=t;
   for(const nm of nameTable()){ let from=0; for(;;){ const i=rest.indexOf(nm.k,from); if(i<0) break; hits.push({id:nm.id,i,len:nm.k.length}); rest=rest.slice(0,i)+'\u0000'.repeat(nm.k.length)+rest.slice(i+nm.k.length); from=i+nm.k.length; } }
   hits.sort((a,b)=>a.i-b.i); const ids=[]; for(const x of hits) if(!ids.includes(x.id)) ids.push(x.id);
+  if(!ids.length){ if(/등강수량선/.test(seg)&&isClimate('p_year')) ids.push('p_year'); else if(/등온선|등치선/.test(seg)&&isClimate('t_year')) ids.push('t_year'); }
   return {ids,rest:rest.replace(/\u0000+/g,' ')};
 }
 /* 시도 이름: 정식·약칭을 모두 받는다(충남·충청남도·충청남, 경북·경상북도·경상북 …). 긴 이름부터 찾고, 앞이 한글이면(다른 낱말의 일부) 건너뛴다 */
@@ -350,7 +387,7 @@ function parseSentence(q){
     const cnt=text.match(/([2-3])\s*장|(두|세)\s*장/); if(panels.length===1&&cnt){ const k=cnt[1]?+cnt[1]:(cnt[2]==='두'?2:3); for(let j=1;j<k;j++) panels.push(Object.assign({},panels[0])); } }
   if(!panels.length||unknown.length){ map.level=wantSgg?'sgg':wantSido?'sido':'sgg'; return {err:'어떤 통계인지 알아듣지 못했어요.',suggest:suggest(text),map}; }
   /* 조각 지표는 기호 방식이 기본, 조각 자료가 없는 지표에 원그래프·막대를 요구하면 알려 준다 */
-  for(const P of panels){ if(isParts(P.key)&&!SYMS.some(m=>m[0]===P.mode)) P.mode='pie'; }
+  for(const P of panels){ if(isClimate(P.key)) P.mode='iso'; else if(isParts(P.key)&&!SYMS.some(m=>m[0]===P.mode)) P.mode='pie'; }
   const noParts=panels.find(P=>(P.mode==='pie'||P.mode==='bars')&&!isParts(P.key));
   if(noParts){ map.level=wantSgg?'sgg':'sido'; return {err:`${IND[noParts.key].ko}${josa(IND[noParts.key].ko,'은','는')} 구성(조각) 자료가 없어 ${noParts.mode==='pie'?'원그래프':'막대'}로 그릴 수 없어요. 구성 자료가 있는 지표나 비례 원을 골라 보세요.`,suggest:LIST.filter(i=>i.parts),map}; }
   const sidoOnly=panels.map(P=>IND[P.key]).filter(e=>e&&e.level==='sido');
@@ -368,17 +405,17 @@ function suggest(text){
 }
 function say(msg,btns){ const p=$('#ksAskMsg'); p.hidden=!msg; p.textContent=msg||''; if(btns&&btns.length){ const row=h('span',{class:'ksbtnrow'}); btns.forEach(b=>row.append(b)); p.append(h('br'),row); } }
 const fmtV=v=>(+v).toLocaleString('en-US');
-function describe(P){ const e=IND[P.key]; const m={pie:'원그래프',bars:'막대그래프',bubble:'비례 원',topbottom:`상위·하위 ${P.n}개`,cond:P.rank?`상위 ${P.rank}위까지`:(P.v!=null?`${fmtV(P.v)} ${OPS_KO[P.op||'>=']}인 곳`:'조건 칠하기'),ordinal:`${P.classes}단계(높음↕낮음)`,interval:`${P.classes}단계 구간`}[P.mode]; return `${e?e.ko:P.key} ${m}`; }
+function describe(P){ const e=CLIMATE[P.key]||IND[P.key]; const m={iso:'등치선',pie:'원그래프',bars:'막대그래프',bubble:'비례 원',topbottom:`상위·하위 ${P.n}개`,cond:P.rank?`상위 ${P.rank}위까지`:(P.v!=null?`${fmtV(P.v)} ${OPS_KO[P.op||'>=']}인 곳`:'조건 칠하기'),ordinal:`${P.classes}단계(높음↕낮음)`,interval:`${P.classes}단계 구간`}[P.mode]; return `${e?e.ko:P.key} ${m}`; }
 function runAsk(){
   const q=$('#ksQ').value; const r=parseSentence(q);
   if(r.err){
     const btns=(r.suggest||[]).map(i=>h('button',{class:'btn small',type:'button',onclick:()=>{ doc.map=Object.assign(KM.normalizeMap(r.map||doc.map),{verPick:true,level:i.level==='sido'?'sido':((r.map&&r.map.level)||'sgg')}); { const P=SM.freshPanel(i.id); if(i.parts){ P.mode='pie'; doc.map.level='sido'; } doc.panels=[P]; } changed(); renderPanels(); syncForm(); say(`${i.ko}(으)로 만들었어요. 방식은 오른쪽에서 바꿀 수 있어요.`); }},i.ko));
     if(r.alt) btns.push(h('button',{class:'btn small',type:'button',onclick:()=>{ doc.map=Object.assign(KM.normalizeMap(r.alt.map),{verPick:true}); doc.panels=r.alt.panels; changed(); renderPanels(); syncForm(); say('전국 시·도 단위 지도로 만들었어요.'); }},'전국 시·도 단위로 만들기'));
     say(r.err+(btns.length?(r.alt?' 이렇게 해 볼까요?':' 이 중에 있나요?'):''),btns); return; }
-  doc.map=Object.assign(KM.normalizeMap(r.map),{verPick:true}); doc.panels=r.panels; changed(); renderPanels(); syncForm();
+  doc.map=Object.assign(KM.normalizeMap(r.map),{verPick:true}); doc.panels=r.panels; climateFoot(); changed(); renderPanels(); syncForm();
   say(`${r.panels.length}장으로 만들었어요: ${r.panels.map((P,i)=>(r.panels.length>1?SM.PANEL_KO[i]+' ':'')+describe(P)).join(' / ')}. 방식과 값은 오른쪽에서 바꿀 수 있어요.`+(r.note?' '+r.note:''));
 }
-const EX=['경상남도 시군별 노령화 지수 상위 5개·하위 5개 지역','강원도 시군 고령 인구 비율 상위 3개 하위 3개','전국 시도별 합계 출산율 5단계 높음 낮음','경기도 시군 1인 가구 비율 3단계 구간',
+const EX=['전국 연평균 기온 등온선','(가) 1월 평균 기온 (나) 8월 평균 기온 등온선','경상남도 시군별 노령화 지수 상위 5개·하위 5개 지역','강원도 시군 고령 인구 비율 상위 3개 하위 3개','전국 시도별 합계 출산율 5단계 높음 낮음','경기도 시군 1인 가구 비율 3단계 구간',
   '(가) 노령화 지수, (나) 외국인 주민 비율, 경상남도 시군 상위 5개 하위 5개','충청남도 시군 인구 상위 5위까지 칠하기','영남권 시도 산업별 취업자 원그래프','전국 시도 인구 비례 원','호남권 식량 작물 원그래프'];
 (function(){ const box=$('#ksEx'); EX.forEach(q=>box.append(h('button',{class:'ex',type:'button',onclick:()=>{ $('#ksQ').value=q; runAsk(); }},q))); })();
 $('#ksGo').addEventListener('click',runAsk);

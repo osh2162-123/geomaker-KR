@@ -513,6 +513,12 @@ function isoMainlandContains(L,point){
 }
 function isoLayout(P,map,L){
   const model=isoContours(P),lines=[],labels=[],taken=[];
+  const reserved=['ubox','dbox'].filter(k=>L[k]).map(k=>KM.boxOf(L,L[k]));
+  if(map.scale!==false){
+    const boxes=KM.scaleBarItems(L).map(s=>s.t==='line'?{x:Math.min(s.x1,s.x2),y:Math.min(s.y1,s.y2),w:Math.abs(s.x2-s.x1),h:Math.abs(s.y2-s.y1)}:LG.bboxOf({style:MST},s));
+    if(boxes.length){ const x=Math.min(...boxes.map(b=>b.x)),y=Math.min(...boxes.map(b=>b.y)); reserved.push({x,y,w:Math.max(...boxes.map(b=>b.x+b.w))-x,h:Math.max(...boxes.map(b=>b.y+b.h))-y}); }
+  }
+  const hitsReserved=b=>reserved.some(r=>Math.min(b.x+b.w,r.x+r.w)-Math.max(b.x,r.x)>0.05&&Math.min(b.y+b.h,r.y+r.h)-Math.max(b.y,r.y)>0.05);
   const labelCounts=new Map();
   const audit={sources:[],seaGaps:[],discarded:[],inlineGaps:[],unexpectedLandGaps:[],retainedShortMainland:[],degenerate:[]};
   let svg='';
@@ -591,7 +597,7 @@ function isoLayout(P,map,L){
         if(!sea)continue;[x,y]=sea;
       }
       const b={x:x-w/2,y:y-h/2,w,h};
-  if(b.x<0.5||b.y<0.5||b.x+w>L.w-0.5||b.y+h>L.h-0.5||taken.some(t=>Math.hypot(t.x-x,t.y-y)<6)||isoLabelCrosses(b,lineId,P.label==='inline'?'inline':'end',lines))continue;
+  if(b.x<0.5||b.y<0.5||b.x+w>L.w-0.5||b.y+h>L.h-0.5||hitsReserved(b)||taken.some(t=>Math.hypot(t.x-x,t.y-y)<6)||isoLabelCrosses(b,lineId,P.label==='inline'?'inline':'end',lines))continue;
       const near=ps[Math.min(ps.length-1,idx+3)]||p,prev=ps[Math.max(0,idx-3)];
   let angle=P.label==='inline'?Math.atan2(near[1]-prev[1],near[0]-prev[0])*180/Math.PI:0;
   if(angle>90)angle-=180;
