@@ -1065,7 +1065,7 @@ function swatchItems(fill,x,y,w,h){
 function legendSize(lg){
   const pt=lg.kind==='flow'?65*DISPLAY_SCALE*0.042/PT:LEG_PT;
   const fs=pt*PT, row=fs*1.55, sw=fs*1.9, sh=fs*1.05, pad=1.2;
-  if(lg.kind==='flow')return {w:pad*2+sw+1.5+Math.max(...lg.rows.map(r=>tw(r.label,pt)),lg.title?tw(lg.title,pt)-sw:0),h:pad*2+row*(lg.rows.length+(lg.title?1:0)),fs,row,sw,pad,pt};
+  if(lg.kind==='flow'){const sample=lg.rows.some(r=>typeof r.dash==='string')?8.8*DISPLAY_SCALE:sw;return {w:pad*2+sample+1.5+Math.max(...lg.rows.map(r=>tw(r.label,pt)),lg.title?tw(lg.title,pt)-sample:0),h:pad*2+row*(lg.rows.length+(lg.title?1:0)),fs,row,sw:sample,pad,pt};}
   if(lg.kind==='bubbleTypes'){const pt=9.5*DISPLAY_SCALE,fs=pt*PT,row=fs*1.55,d=fs*0.9,lines=lg.rows.map(r=>{const t=String(r.label);return t.length>4?[t.slice(0,Math.ceil(t.length/2)),t.slice(Math.ceil(t.length/2))]:[t];});return {w:pad*2+d+1.2+Math.max(...lines.flat().map(t=>tw(t,pt))),h:pad*2+lines.reduce((n,r)=>n+r.length,0)*row,fs,row,pad,d,pt,lines};}
   if(lg.kind==='ordinal'){ const n=lg.tones.length; const lab=tw('높음',LEG_PT); return {w:pad*2+sw+1.2+lab, h:pad*2+n*sh, fs,sw,sh,row,pad}; }
   if(lg.kind==='bubble'){ const R0=lg.rads[0]; const vw=Math.max(...lg.vals.map(v=>tw(fmt(v/(lg.divisor||1)),LEG_PT))); const t=tw(lg.title,LEG_PT);
@@ -1079,7 +1079,19 @@ function legendItems(lg,x,y){
   it.push({t:'rect',x,y,w:z.w,h:z.h,fill:'white',stroke:'solid',lw:0.15,km:'kstat'});
   if(lg.kind==='flow'){
     let yy=y+z.pad;if(lg.title){it.push({t:'text',x:x+z.pad,y:yy,text:lg.title,size:z.pt,fam:'gothic',align:'left',box:'none',km:'kstat'});yy+=z.row;}
-    for(const r of lg.rows){const mid=yy+z.fs/2;if(r.fill){it.push(...swatchItems(r.fill,x+z.pad,yy,z.sw,z.fs),{t:'text',x:x+z.pad+z.sw+1.5,y:yy,text:r.label,size:z.pt,fam:'gothic',align:'left',box:'none',km:'kstat'});yy+=z.row;continue;}it.push({t:'arrow',x1:x+z.pad,y1:mid,x2:x+z.pad+z.sw,y2:mid,lw:r.width||0.3*DISPLAY_SCALE,ksColor:r.width?'#4c4c4c':null,ksHead:1.6*DISPLAY_SCALE,dash:r.dash==='1.4 0.8'?'dash':r.dash==='0.1 0.8'?'dot':r.dash?'dashdot':'solid',head:'end',bend:0,km:'kstat'},{t:'text',x:x+z.pad+z.sw+1.5,y:yy,text:r.label,size:z.pt,fam:'gothic',align:'left',box:'none',km:'kstat'});yy+=z.row;}return it;
+    for(const r of lg.rows){
+      const mid=yy+z.fs/2,sx=x+z.pad,ex=sx+z.sw;
+      if(r.fill){it.push(...swatchItems(r.fill,sx,yy,z.sw,z.fs),{t:'text',x:ex+1.5,y:yy,text:r.label,size:z.pt,fam:'gothic',align:'left',box:'none',km:'kstat'});yy+=z.row;continue;}
+      let tail=sx;
+      if(r.dash){
+        // The general arrow renderer enlarges dashes with stroke width. A short
+        // legend needs the route's physical dash lengths and two full cycles.
+        tail=ex-1.5*DISPLAY_SCALE;
+        const pattern=r.dash.split(' ').map(v=>+v*DISPLAY_SCALE);
+        for(let xx=sx,j=0;xx<tail;j++){const end=Math.min(tail,xx+pattern[j%pattern.length]);if(j%2===0)it.push({t:'line',x1:xx,y1:mid,x2:end,y2:mid,lw:0.3*DISPLAY_SCALE,dash:'solid',km:'kstat'});xx=end;}
+      }
+      it.push({t:'arrow',x1:tail,y1:mid,x2:ex,y2:mid,lw:r.width||0.3*DISPLAY_SCALE,ksColor:r.width?'#4c4c4c':null,ksHead:1.6*DISPLAY_SCALE,dash:'solid',head:'end',bend:0,km:'kstat'},{t:'text',x:ex+1.5,y:yy,text:r.label,size:z.pt,fam:'gothic',align:'left',box:'none',km:'kstat'});yy+=z.row;
+    }return it;
   }
   if(lg.kind==='dot'){it.push({t:'dot',x:x+z.pad+z.sw/2,y:y+z.pad+z.sh/2,r:0.595,km:'kstat'},{t:'text',x:x+z.pad+z.sw+1.2,y:y+z.pad+z.sh/2-z.fs/2,text:lg.rows[0].label,size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});return it;}
   if(lg.kind==='bubbleTypes'){let yy=y+z.pad;lg.rows.forEach((r,i)=>{it.push({t:'ell',cx:x+z.pad+z.d/2,cy:yy+z.fs/2,rx:z.d/2,ry:z.d/2,fill:r.fill,dash:'solid',lw:0.15,km:'kstat'});for(const text of z.lines[i]){it.push({t:'text',x:x+z.pad+z.d+1.2,y:yy,text,size:z.pt,fam:'serif',align:'left',box:'none',km:'kstat'});yy+=z.row;}});return it;}
