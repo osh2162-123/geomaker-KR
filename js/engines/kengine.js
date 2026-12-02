@@ -108,7 +108,8 @@ function layout(map){
   const wide=['sk','kor','nk'].includes(map.area); const inc=incFn(map); const g=G(map,lodOf(map),wide||seaOn(map)?null:inc);   /* 영해를 그리면 멀리 떨어진 섬(가거도·홍도 등)도 남긴다 */
   const feats=g.fc.filter(f=>inc(f.p)); if(!feats.length) return null;
   const ul=ulMode(map,feats);
-  const main=feats.filter(f=>!(isUl(f.p)&&ul!=='true'));
+  const jj=map.statStyle===true&&['bl','br'].includes(map.jejuInset)&&feats.some(f=>f.p.s==='50')&&feats.some(f=>!['50','NK'].includes(f.p.s));
+  const main=feats.filter(f=>!(isUl(f.p)&&ul!=='true')&&!(jj&&f.p.s==='50'));
   let b=[1e12,1e12,-1e12,-1e12]; for(const f of main){ const fb=f.fb; b=[Math.min(b[0],fb[0]),Math.min(b[1],fb[1]),Math.max(b[2],fb[2]),Math.max(b[3],fb[3])]; }
   if(ul==='true'&&map.dokdo){ const dk=(D.places||[]).find(p=>p.n==='독도'); if(dk) b=[b[0],Math.min(b[1],dk.y-3000),Math.max(b[2],dk.x+3000),Math.max(b[3],dk.y+3000)]; }
   /* 영해 선·기점이 바다로 나가므로, 그리는 땅에서 50 km 안에 있는 것까지 범위를 넓힌다 */
@@ -126,15 +127,27 @@ function layout(map){
       ubox={dx:tx-(ulb[0]-pad), dy:ty-(ulb[1]-pad), x:tx, y:ty, w:uw, h:uh, ox:ulb[0]-pad, oy:ulb[1]-pad};
       b=[b[0],Math.min(b[1],ty),Math.max(b[2],tx+uw),Math.max(b[3],ty+uh)];
       /* 독도: 울릉도에서 약 87 km 떨어져 있어 실제 자리로 넣으면 상자가 너무 커지므로, 울릉도 상자 오른쪽에 작은 상자로 따로 */
-      if(map.dokdo&&dk){ const sd=Math.max(uw*0.6,5000); const x0=tx+uw-sd, y0=ty-sd;   /* 시험지처럼 울릉도 상자 아래 오른쪽에 붙인 작은 상자 */
+      if(map.dokdo&&dk){ const sd=Math.max(uw*0.6,5000); const x0=tx+uw-sd, y0=map.statStyle===true&&map.statCombineIslands?ty:ty-sd;   /* 시험지처럼 울릉도 상자 아래 오른쪽에 붙인 작은 상자 */
         dbox={dx:x0+sd/2-dk.x, dy:y0+sd/2-dk.y, x:x0, y:y0, w:sd, h:sd, px:dk.x, py:dk.y};
         b=[b[0],Math.min(b[1],y0),b[2],b[3]]; } } }
   /* 북한 지도: 시험지처럼 휴전선 아래 남한 땅이 조금 보이게 남쪽에 여백을 둔다 */
   const skOn=map.area==='nk'&&map.skShow!==false; if(skOn) b=[b[0],b[1]-(b[3]-b[1])*0.07,b[2],b[3]];
-  const w=Math.max(20,+map.width||70); const k=(w-2*M)/(b[2]-b[0]); const h=(b[3]-b[1])*k+2*M;
-  return {g,inc,feats,main,ul,ubox,dbox,b,k,w,h,lod:lodOf(map),skOn};
+  const w=Math.max(20,+map.width||70); const k=(w-2*M)/(b[2]-b[0]);
+  if(map.statStyle===true)b[3]+=Math.max(0,Math.min(50,+map.statTop||0))/k;
+  let h=(b[3]-b[1])*k+2*M;
+  if(map.statStyle===true)h=Math.max(h+Math.max(0,Math.min(100,+map.statBottom||0)),w*Math.max(0,Math.min(3,+map.statMinAspect||0)));
+  let jbox=null;
+  if(jj){
+    const jf=feats.filter(f=>f.p.s==='50'),pad=6000;
+    const x0=Math.min(...jf.map(f=>f.fb[0]))-pad,y0=Math.min(...jf.map(f=>f.fb[1]))-pad,x1=Math.max(...jf.map(f=>f.fb[2]))+pad,y1=Math.max(...jf.map(f=>f.fb[3]))+pad;
+    const bw=(x1-x0)*k,bh=(y1-y0)*k,fw=Math.max(bw,w*(map.statJejuLabels?0.35:0.25)),fh=Math.max(bh,w*(map.statJejuLabels?0.21:0.15));
+    const x=map.jejuInset==='bl'?M:w-M-fw,y=h-M-fh;
+    const tx=b[0]+(x+(fw-bw)/2-M)/k,ty=b[3]-(y+(fh+bh)/2-M)/k;
+    jbox={dx:tx-x0,dy:ty-y0,ox:x0,oy:y0,w:x1-x0,h:y1-y0,rect:{x,y,w:fw,h:fh}};
+  }
+  return {g,inc,feats,main,ul,ubox,dbox,jbox,b,k,w,h,lod:lodOf(map),skOn,statStyle:map.statStyle===true};
 }
-function P(L,x,y,ul){ if(ul&&L.ubox){ x+=L.ubox.dx; y+=L.ubox.dy; } return [M+(x-L.b[0])*L.k, M+(L.b[3]-y)*L.k]; }
+function P(L,x,y,ul){ if(L.jbox&&x>=L.jbox.ox&&x<=L.jbox.ox+L.jbox.w&&y>=L.jbox.oy&&y<=L.jbox.oy+L.jbox.h){x+=L.jbox.dx;y+=L.jbox.dy;} if(ul&&L.ubox){ x+=L.ubox.dx; y+=L.ubox.dy; } return [M+(x-L.b[0])*L.k, M+(L.b[3]-y)*L.k]; }
 function inv(L,px,py){ return [(px-M)/L.k+L.b[0], L.b[3]-(py-M)/L.k]; }
 /* 지명의 쪽 좌표(울릉군 안이면 상자로 옮김) */
 function inUl(L,x,y){ if(!L.ubox) return false; return x>=L.ubox.ox&&x<=L.ubox.ox+L.ubox.w&&y>=L.ubox.oy&&y<=L.ubox.oy+L.ubox.h; }
@@ -156,7 +169,11 @@ const TONE_ORDER=['light','mid','dark','hatch','dots'];
 const LS={coast:{w:0.13},sido:{w:0.24,da:'0.6 0.45 0 0.45',cap:'round'},sgg:{w:0.1,da:'0 0.23',cap:'round',col:'#1a1a1a'},
   nk:{w:0.2,da:'0.55 0.4 0 0.4',cap:'round'},dmz:{w:0.16,da:'0.6 0.32'},river:{w:0.15},box:{w:0.1}};
 const LW={coast:LS.coast.w,river:LS.river.w};
-const strokeOf=k=>{ const S=LS[k]; return `fill="none" stroke="${S.col||'#000'}" stroke-width="${S.w}" stroke-linejoin="round"${S.da?` stroke-dasharray="${S.da}"`:''}${S.cap?` stroke-linecap="${S.cap}"`:''}`; };
+const strokeOf=(k,map)=>{ let S=LS[k]; if(map?.statStyle===true){
+  const scale=Math.max(20,+map.width||65)/65;
+  const stat={sgg:{w:0.1625*scale,col:'#4c4c4c'},sido:{w:0.247*scale},coast:{w:0.247*scale},dmz:{w:0.286*scale,da:`${0.9*scale} ${0.6*scale}`},nk:{w:0.247*scale,da:`${0.9*scale} ${0.6*scale}`}};
+  S=stat[k]||S;
+} return `fill="none" stroke="${S.col||'#000'}" stroke-width="${S.w}" stroke-linejoin="round"${S.da?` stroke-dasharray="${S.da}"`:''}${S.cap?` stroke-linecap="${S.cap}"`:''}`; };
 function niceKm(km){ const c=[1,2,5,10,20,25,30,50,100,150,200]; let best=c[0]; for(const v of c) if(v<=km) best=v; return best; }
 /* 본 지도 SVG(쪽 mm 단위). 반환 {svg,w,h,L} */
 /* 광역시·특별시(특별자치시 포함)를 구 경계 없이 한 덩어리로: 시험지의 권역·도 지도 방식. 'auto'는 광역시만 그리는 지도(서울 자치구 지도 등)에서만 구를 나눈다 */
@@ -283,7 +300,7 @@ function render(map){
   /* 선: 시·군·구 경계(점선), 북한 도 경계·시·도 경계(일점쇄선), 휴전선(파선), 해안선·국경(실선) */
   const mesh=(fn,ul)=>geomPath(L,topojson.mesh(t,obj,fn),ul);
   const SK=p=>p.s!=='NK'; const both=(a,b)=>a!==b&&inc(a.p)&&inc(b.p);
-  const line=(k,d)=>{ if(d) out.push(`<path d="${d}" ${strokeOf(k)}/>`); };
+  const line=(k,d)=>{ if(d) out.push(`<path d="${d}" ${strokeOf(k,map)}/>`); };
   if(sggLevel){ const uk=p=>unitKey(map,p); line('sgg',mesh((a,b)=>both(a,b)&&a.p.s===b.p.s&&SK(a.p)&&!isUl(a.p)&&!isUl(b.p)&&!(uk(a.p)&&uk(a.p)===uk(b.p)))); }
   /* 서울 한강: 강북·강남 자치구 사이 경계(한강 가운데)를 두 줄 띠로 */
   const han=hanPath(L,map,t,obj);
@@ -294,15 +311,15 @@ function render(map){
   if(han){ const bw=han.w; out.push(`<path d="${han.d}" fill="none" stroke="#000" stroke-width="${f2(bw+2*LS.coast.w)}" stroke-linejoin="round" stroke-linecap="butt"/>`,
     `<path d="${han.d}" fill="none" stroke="#fff" stroke-width="${f2(bw)}" stroke-linejoin="round" stroke-linecap="butt"/>`); }
   line('coast',mesh((a,b)=>a===b&&inc(a.p)&&!incUl(a.p)));
-  if(skPart.length){ const cd=mesh((a,b)=>a===b&&skSet.has(a.p.c)); if(cd) out.push(`<path d="${cd}" ${strokeOf('coast')} clip-path="url(#kmSkClip)"/>`); }
+  if(skPart.length){ const cd=mesh((a,b)=>a===b&&skSet.has(a.p.c)); if(cd) out.push(`<path d="${cd}" ${strokeOf('coast',map)} clip-path="url(#kmSkClip)"/>`); }
   out.push(...roadSvg);
   out.push(...seaSvg(L,map)); L.segs=seaSegs(L,map);   /* 축척·범례가 영해 선을 가리지 않게 */
   /* 울릉도·독도 상자 */
   if(L.ubox){ const uf=L.feats.find(f=>isUl(f.p)); const bx=boxOf(L,L.ubox);
     out.push(`<rect x="${f2(bx.x)}" y="${f2(bx.y)}" width="${f2(bx.w)}" height="${f2(bx.h)}" ${strokeOf('box')}/>`);
-    out.push(`<path d="${geomPath(L,uf.geometry,true)}" ${strokeOf('coast')}/>`);
+    out.push(`<path d="${geomPath(L,uf.geometry,true)}" ${strokeOf('coast',map)}/>`);
     /* 독도: 실제로는 0.2 km²가 안 되어 시험지처럼 동도·서도 두 섬을 작게 키워 그린다 */
-    if(L.dbox){ const db=boxOf(L,L.dbox); out.push(`<rect x="${f2(db.x)}" y="${f2(db.y)}" width="${f2(db.w)}" height="${f2(db.h)}" ${strokeOf('box')}/>`);
+    if(L.dbox){ const db=boxOf(L,L.dbox); if(!(map.statStyle===true&&map.statCombineIslands))out.push(`<rect x="${f2(db.x)}" y="${f2(db.y)}" width="${f2(db.w)}" height="${f2(db.h)}" ${strokeOf('box')}/>`);
       const [x,y]=toPage(L,L.dbox.px,L.dbox.py); out.push(dokdoMark(x,y)); } }
   else if(map.dokdo&&L.ul==='true'){ const dk=(D.places||[]).find(p=>p.n==='독도'); if(dk){ const [x,y]=toPage(L,dk.x,dk.y); out.push(dokdoMark(x,y)); } }
   /* 위치도: 땅이 가장 적은 모서리에 */
@@ -312,11 +329,12 @@ function render(map){
     if(c.s>0.03){ c={x:W+0.6,y:0.6}; W=W+loc.w+1.2; H=Math.max(H,loc.h+1.2); L.w=W; L.h=H; }
     L.loc={x:c.x,y:c.y,w:loc.w,h:loc.h};
     out.push(loc.svg.replace(/^<svg /,`<svg x="${f2(c.x)}" y="${f2(c.y)}" `).replace(/ width="[\d.]+mm" height="[\d.]+mm"/,` width="${f2(loc.w)}" height="${f2(loc.h)}"`)); }
+  if(L.jbox){const q=L.jbox.rect;out.push(`<rect x="${f2(q.x)}" y="${f2(q.y)}" width="${f2(q.w)}" height="${f2(q.h)}" fill="none" stroke="#000" stroke-width="0.1"/>`);}
   if(map.frame) out.push(`<rect x="0.1" y="0.1" width="${f2(W-0.2)}" height="${f2(H-0.2)}" fill="none" stroke="#000" stroke-width="0.15"/>`);
   out.push('</svg>'); out[0]=`<svg xmlns="http://www.w3.org/2000/svg" width="${f2(W)}mm" height="${f2(H)}mm" viewBox="0 0 ${f2(W)} ${f2(H)}">`;
   return {svg:out.join(''),w:W,h:H,L};
 }
-function boxOf(L,u){ const [x0,y1]=P(L,u.x,u.y), [x1,y0]=P(L,u.x+u.w,u.y+u.h); return {x:x0,y:y0,w:x1-x0,h:y1-y0}; }
+function boxOf(L,u){ if(u.rect)return {...u.rect}; const [x0,y1]=P(L,u.x,u.y), [x1,y0]=P(L,u.x+u.w,u.y+u.h); return {x:x0,y:y0,w:x1-x0,h:y1-y0}; }
 /* 사각형(쪽 mm)이 땅을 얼마나 덮는지(0~1) */
 function landFrac(L,r,nx,ny){ nx=nx||6; ny=ny||6; let n=0,c=0; for(let i=0;i<nx;i++) for(let j=0;j<ny;j++){ const px=r.x+r.w*(i+0.5)/nx, py=r.y+r.h*(j+0.5)/ny; n++; if(featuresAt(L,px,py).length) c++; } return c/n; }
 function ovl(a,b){ return a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h; }
@@ -329,7 +347,7 @@ function bestCorner(L,w,h,pref,occ){ const m=0.6; const C={tl:{x:m,y:m},tr:{x:L.
 /* 축척 막대(LG 항목으로: 선 + 글자) */
 function scaleBarItems(L,pos){
   /* 시험지 양식: 굵은 막대 양 끝에 가는 눈금, 그 위에 ‘0’과 ‘25 km’(명조). 땅을 가리지 않는 모서리에, 없으면 지도 아래에 */
-  const mw=L.mw||L.w; const kmW=(mw-2*M)/L.k/1000; const km=niceKm(kmW*0.24); const len=km*1000*L.k; const tk=0.75, fs=7.5;
+  const mw=L.mw||L.w; const kmW=(mw-2*M)/L.k/1000; const km=niceKm(kmW*(L.statStyle?0.18:0.24)); const len=km*1000*L.k; const tk=0.75, fs=L.statStyle?15.5*L.w/65:7.5;
   const th=fs*0.3528; const kmw=(String(km).length*0.25+0.28+1.0)*fs*0.3528;   /* 글자 높이, 오른쪽 ‘km’ 너비(mm) 어림 */
   const H=th*1.25+0.25+tk+0.6;      /* 축척 전체 높이 */
   const spot=k=>{ const left=k[1]==='l', top=k[0]==='t'; const x=left?M+0.6:mw-M-len-kmw; const y=top?M+0.2:L.h-M-H+0.2; return {x,y}; };
@@ -365,6 +383,7 @@ function locatorSVG(map,wmm){
 function featuresAt(L,px,py){
   const [x,y]=inv(L,px,py); const hits=[];
   for(const f of L.feats){ let xx=x, yy=y; if(isUl(f.p)&&L.ul==='box'){ xx=x-L.ubox.dx; yy=y-L.ubox.dy; }
+    if(L.jbox&&f.p.s==='50'){xx=x-L.jbox.dx;yy=y-L.jbox.dy;}
     if(xx<f.b[0]||xx>f.b[2]||yy<f.b[1]||yy>f.b[3]) continue; if(inGeom(f.geometry,xx,yy)) hits.push(f); }
   return hits;
 }

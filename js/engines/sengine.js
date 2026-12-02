@@ -14,9 +14,9 @@ const PANEL_KO=['(가)','(나)','(다)'];
 
 /* ───────── 회색 ───────── */
 const GRAY={
-  top:'#7f7f7f', bottom:'#d9d9d9', cond:'#b2b2b2',
-  ord:{2:['#d9d9d9','#7f7f7f'],3:['#dedede','#a6a6a6','#6e6e6e'],4:['#ffffff','#d6d6d6','#a3a3a3','#6e6e6e'],5:['#ffffff','#dcdcdc','#b3b3b3','#8c8c8c','#666666']},
-  int:{2:['#d9d9d9','#7f7f7f'],3:['#dedede','#a6a6a6','#6e6e6e'],4:['#ececec','#c4c4c4','#959595','#666666'],5:['#ffffff','#dcdcdc','#b3b3b3','#8c8c8c','#666666']}
+  top:'#939393', bottom:'#dfdfdf', cond:'#b2b2b2',
+  ord:{2:['#dfdfdf','#939393'],3:['#eaeaea','#b1b1b1','#5f5f5f'],4:['#ffffff','#d6d6d6','#a3a3a3','#6e6e6e'],5:['#ffffff','#e5e5e5','#bfbfbf','#929292','#666666']},
+  int:{2:['#dfdfdf','#939393'],3:['#eaeaea','#b1b1b1','#5f5f5f'],4:['#ececec','#c4c4c4','#959595','#666666'],5:['#ffffff','#e5e5e5','#bfbfbf','#929292','#666666']}
 };
 
 /* ───────── 자료 꺼내기 ───────── */
@@ -55,7 +55,13 @@ function niceBreaks(vals,n){
   const s=vals.slice().sort((a,b)=>a-b); const lo=s[0], hi=s[s.length-1]; if(!(hi>lo)) return [];
   let b=[]; for(let i=1;i<n;i++) b.push(niceRound(quant(s,i/n)));
   const ok=b.every((x,i)=>x>lo&&x<=hi&&(i===0||x>b[i-1]));
-  if(!ok){ b=[]; for(let i=1;i<n;i++) b.push(niceRound(lo+(hi-lo)*i/n)); }
+  if(!ok){
+    b=[]; for(let i=1;i<n;i++) b.push(niceRound(lo+(hi-lo)*i/n));
+    // Narrow ranges can round both cuts to the same value. Keep the requested
+    // number of classes instead of silently dropping a duplicate boundary.
+    if(!b.every((x,i)=>x>lo&&x<hi&&(i===0||x>b[i-1])))
+      b=Array.from({length:n-1},(_,i)=>lo+(hi-lo)*(i+1)/n);
+  }
   return b.filter((x,i)=>x>lo&&x<=hi&&(i===0||x>b[i-1]));
 }
 function fmt(v){ const a=Math.abs(v); const d=a>=100?0:a>=10?1:2; return (+v.toFixed(d)).toLocaleString('en-US'); }
@@ -106,7 +112,8 @@ function classify(panel,units){
 const SYM_MODES=['pie','bubble','bars'];
 const isSym=m=>SYM_MODES.includes(m);
 /* 조각 색: 흰색부터 진한 쪽으로(흑백 인쇄에서 이웃 조각이 구분되게) */
-const PART_FILL=['#ffffff','#d9d9d9','#9e9e9e','#5e5e5e','#2b2b2b','#bdbdbd'];
+const PART_FILL=['#ffffff','dots','#c6c6c6','#666666','hatch','#bdbdbd'];
+const symbolFill=f=>f==='dots'?'url(#ksDots)':f==='hatch'?'url(#ksHatch)':f;
 const dark=f=>typeof f==='string'&&/^#[0-9a-fA-F]{6}$/.test(f)&&parseInt(f.slice(1,3),16)<0x80;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function spotOfUnit(spots,u,level){ return spots.find(s=>s.p&&(u.shade==='g:12'?s.p.k==='grp':level==='sido'||u.shade.startsWith('s:')?s.p.k==='sido'&&s.p.c===u.code:s.p.k==='sgg'&&s.p.c===u.code)); }
@@ -119,6 +126,123 @@ function scaleUnit(v,u){ const steps=/^천\s?/.test(u)?['천 ','백만 ','십억
   return {v:fmt(v),u:(k||/^천/.test(u))?steps[k]+base:u}; }
 function wedge(cx,cy,r,a0,a1){ if(a1-a0>=Math.PI*2-1e-6) return `M${f2(cx-r)} ${f2(cy)}a${f2(r)} ${f2(r)} 0 1 0 ${f2(2*r)} 0a${f2(r)} ${f2(r)} 0 1 0 ${f2(-2*r)} 0Z`;
   const p=a=>[cx+r*Math.cos(a),cy+r*Math.sin(a)]; const [x0,y0]=p(a0),[x1,y1]=p(a1); return `M${f2(cx)} ${f2(cy)}L${f2(x0)} ${f2(y0)}A${f2(r)} ${f2(r)} 0 ${a1-a0>Math.PI?1:0} 1 ${f2(x1)} ${f2(y1)}Z`; }
+/* 고정 시드 점묘도: 지역 경계와 구멍을 KM의 실제 육지 판정으로 확인한다. */
+const dotsCache=new Map();
+function dotsLayout(P,map,L,units){
+  const ind=entry(P.key),warn=[];
+  if(!canSum(ind))return {fill:{},legend:null,warn:['점묘도는 합산 가능한 지표에만 쓸 수 있어요.']};
+  const cacheKey=JSON.stringify([P,map,ind.vals]);
+  if(dotsCache.has(cacheKey))return JSON.parse(dotsCache.get(cacheKey));
+  const diameter=1.19,radius=diameter/2,minGap=diameter*1.12,cellArea=Math.sqrt(3)*minGap*minGap/2;
+  const rows=units.map(u=>({u,v:Array.isArray(ind.parts)?partsOf(ind,u.code,P.vals)?.reduce((a,b)=>a+b,0):valueOf(ind,u.code,P.vals)})).filter(r=>Number.isFinite(r.v)&&r.v>=0);
+  const matches=(f,u)=>u.shade.startsWith('s:')?f.p.s===u.code:u.shade==='g:12'?f.p.s==='12'&&/구$/.test(f.p.n):f.p.c===u.code;
+  const ringArea=ring=>{let a=0;for(let i=1;i<ring.length;i++)a+=ring[i-1][0]*ring[i][1]-ring[i][0]*ring[i-1][1];return Math.abs(a)/2;};
+  const geomArea=g=>(g.type==='Polygon'?[g.coordinates]:g.coordinates).reduce((sum,p)=>sum+Math.max(0,ringArea(p[0])-p.slice(1).reduce((a,r)=>a+ringArea(r),0)),0)*L.k*L.k;
+  // A fixed candidate packing defines capacity before the data value chooses N.
+  // Spatial bins enforce the same minimum distance across region boundaries.
+  const grid=new Map(),bins=(x,y)=>[Math.floor(x/minGap),Math.floor(y/minGap)];
+  const near=(x,y)=>{const [a,b]=bins(x,y);for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++)for(const p of grid.get(i+':'+j)||[])if(Math.hypot(p.x-x,p.y-y)<minGap)return true;return false;};
+  const reserve=p=>{const k=bins(p.x,p.y).join(':');if(!grid.has(k))grid.set(k,[]);grid.get(k).push(p);};
+  const pools=rows.map(({u,v})=>{
+    const feats=L.feats.filter(f=>matches(f,u)),landArea=feats.reduce((a,f)=>a+geomArea(f.geometry),0),areaCapacity=Math.max(0,Math.floor(landArea/cellArea));
+    const boxes=feats.map(f=>{const a=KM.toPage(L,f.fb[0],f.fb[1]),b=KM.toPage(L,f.fb[2],f.fb[3]);return {x:Math.min(a[0],b[0]),y:Math.min(a[1],b[1]),w:Math.abs(a[0]-b[0]),h:Math.abs(a[1]-b[1])};});
+    const weights=boxes.map(b=>b.w*b.h),boxArea=weights.reduce((a,b)=>a+b,0),points=[];
+    let seed=2166136261;for(const c of P.key+':'+u.code)seed=Math.imul(seed^c.charCodeAt(0),16777619)>>>0;
+    const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+    const land=(x,y)=>KM.featuresAt(L,x,y).some(f=>matches(f,u));
+    const safe=(x,y)=>land(x,y)&&Array.from({length:16},(_,i)=>i*Math.PI/8).every(a=>land(x+radius*Math.cos(a),y+radius*Math.sin(a)));
+    for(let tries=0;points.length<areaCapacity&&tries<Math.min(40000,Math.max(4000,areaCapacity*300));tries++){
+      let target=random()*boxArea,k=0;while(k<weights.length-1&&target>weights[k])target-=weights[k++];
+      const b=boxes[k];if(!b)break;const x=b.x+random()*b.w,y=b.y+random()*b.h;
+      if(near(x,y)||!safe(x,y))continue;
+      const p={x,y,r:radius,code:u.code,land:true};points.push(p);reserve(p);
+    }
+    return {u,v,landArea,cellArea,areaCapacity,capacity:Math.min(areaCapacity,points.length),points};
+  });
+  const minimum=Math.max(0,...pools.filter(r=>r.capacity>0).map(r=>r.v/r.capacity));
+  const niceCeil=v=>{if(!(v>0))return 1;const p=Math.pow(10,Math.floor(Math.log10(v)));return [1,2,5,10].map(n=>n*p).find(n=>n>=v);};
+  const manual=Number.isFinite(P.dotValue)&&P.dotValue>0,per=manual?P.dotValue:niceCeil(minimum),dots=[],counts=[];let svg='';
+  for(const r of pools){
+    const want=Math.round(r.v/per),placed=r.points.slice(0,want),made=placed.length;
+    const intentionalOmission=r.capacity===0&&r.v>0;
+    dots.push(...placed);counts.push({code:r.u.code,value:r.v,want,made,capacity:r.capacity,areaCapacity:r.areaCapacity,landArea:r.landArea,cellArea:r.cellArea,minGap,zeroCapacity:r.capacity===0,intentionalOmission,omissionReason:intentionalOmission?'land-capacity-zero':null});
+    for(const d of placed)svg+=`<circle class="ksdot" cx="${f2(d.x)}" cy="${f2(d.y)}" r="${f2(radius)}" fill="#000"/>`;
+    if(made<want&&!intentionalOmission)warn.push(`${r.u.name}: 점이 들어갈 자리가 모자람, N을 키우세요(점 ${want}개 중 ${made}개 배치).`);
+  }
+  const omitted=pools.filter(r=>r.capacity===0&&r.v>0).map(r=>r.u.name);if(omitted.length)warn.push(`면적이 작아 점을 못 놓은 지역: ${omitted.join('·')}.`);
+  if(!manual&&per>Math.max(0,...rows.map(r=>r.v))/40)warn.unshift(`좁은 지역의 수용량에 맞춰 점 하나를 ${per.toLocaleString('en-US',{maximumSignificantDigits:6})}(${ind.unit})로 정했어요. 점 하나의 값을 직접 고칠 수 있어요.`);
+  const result={fill:{},warn,legend:{kind:'dot',title:null,per,minimum,manual,unit:ind.unit,rows:[{fill:'#000',label:`= ${per.toLocaleString('en-US',{maximumSignificantDigits:6})}(${ind.unit})`}],sig:'dot'+per+ind.unit},sym:{svg,labels:[],boxes:[],ext:{l:0,r:0,b:0},dotPoints:dots,dotCounts:counts}};
+  if(dotsCache.size>=24)dotsCache.delete(dotsCache.keys().next().value);dotsCache.set(cacheKey,JSON.stringify(result));return result;
+}
+
+/* Exact coastline/rectangle contact, including small islands and inset geometry. */
+const landRings=new WeakMap();
+function landRectHit(L,b){
+  const q={x:b.x+0.05,y:b.y+0.05,w:Math.max(0,b.w-0.1),h:Math.max(0,b.h-0.1)};
+  if([[q.x,q.y],[q.x+q.w,q.y],[q.x,q.y+q.h],[q.x+q.w,q.y+q.h]].some(p=>KM.featuresAt(L,...p).length))return [q.x,q.y];
+  let grid=landRings.get(L);
+  if(!grid){grid=new Map();for(const f of L.feats){const polys=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;for(const poly of polys)for(const ring of poly){const points=ring.map(p=>KM.toPage(L,...p));for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];for(let x=Math.floor(Math.min(a[0],b[0])/4);x<=Math.floor(Math.max(a[0],b[0])/4);x++)for(let y=Math.floor(Math.min(a[1],b[1])/4);y<=Math.floor(Math.max(a[1],b[1])/4);y++){const key=x+':'+y;if(!grid.has(key))grid.set(key,[]);grid.get(key).push([a,b]);}}}}landRings.set(L,grid);}
+  for(let x=Math.floor(q.x/4);x<=Math.floor((q.x+q.w)/4);x++)for(let y=Math.floor(q.y/4);y<=Math.floor((q.y+q.h)/4);y++)for(const [a,b] of grid.get(x+':'+y)||[]){const hit=isoSegmentRange(a,b,q);if(hit&&hit[1]>hit[0])return [a[0]+(b[0]-a[0])*hit[0],a[1]+(b[1]-a[1])*hit[0]];}
+  return null;
+}
+function scaleLandHits(L,sb,doc={style:MST}){
+  return sb.map(s=>{const b=s.t==='line'?{x:Math.min(s.x1,s.x2)-0.06,y:Math.min(s.y1,s.y2)-0.06,w:Math.abs(s.x2-s.x1)+0.12,h:Math.abs(s.y2-s.y1)+0.12}:LG.bboxOf(doc,LG.makeItem(s.t,s));return landRectHit(L,b);}).filter(Boolean);
+}
+function flowBreaks(P,max){
+  if(Array.isArray(P.flowBreaks)&&P.flowBreaks.length===2&&P.flowBreaks.every(Number.isFinite)&&P.flowBreaks[0]>0&&P.flowBreaks[1]>P.flowBreaks[0])return P.flowBreaks.slice();
+  const nice=v=>{const e=10**Math.floor(Math.log10(Math.max(1,v)));return [1,2,2.5,5,10].map(n=>n*e).sort((a,b)=>Math.abs(a-v)-Math.abs(b-v))[0];};
+  const a=nice(max/3);return [a,Math.max(nice(max*2/3),a*2)];
+}
+/* 시도 간 이동: 동일 출발지는 선 종류로, 선택 시 이동량은 세 굵기로 표현한다. */
+function flowLayout(P,map,L,units){
+  const data=entry(P.key),warn=[];
+  if(!data?.flow)return {fill:{},legend:null,warn:['인구 이동 자료를 골라 주세요.']};
+  const remap=c=>map.ver==='b'&&['29','46'].includes(c)?'12':c;
+  const available=new Set(units.map(u=>u.code));
+  const pairs=new Map();for(const r of data.pairs||[]){const from=remap(r.from),to=remap(r.to),id=from+':'+to;if(from===to||!available.has(from)||!available.has(to))continue;const old=pairs.get(id);pairs.set(id,{from,to,v:r.v+(old?.v||0)});}
+  const origins=[...new Set((P.flowFrom?.length?P.flowFrom:['11']).map(remap))].filter(c=>available.has(c)).slice(0,4);
+  const n=clamp(Math.round(P.flowN||3),1,10),selected=origins.flatMap((c,kind)=>[...pairs.values()].filter(r=>r.from===c).sort((a,b)=>b.v-a.v||a.to.localeCompare(b.to)).slice(0,n).map(r=>({...r,kind})));
+  const spots=KM.nameSpots(L,map),centers=new Map();
+  for(const u of units){const fallback=spotOfUnit(spots,u,'sido'),point=largestUnitCenter(L,u)||fallback&&[fallback.x,fallback.y];if(point){if(!KM.featuresAt(L,...point).some(f=>f.p.s===u.code)&&fallback)centers.set(u.code,[fallback.x,fallback.y]);else centers.set(u.code,point);}}
+  const max=Math.max(1,...selected.map(r=>r.v)),cuts=flowBreaks(P,max),widths=[0.66,0.82,1.24].map(v=>v*L.w/65);
+  const dashes=['','1.4 0.8','0.1 0.8','1.8 0.6 0.1 0.6'],routes=[];let svg='';
+  const rects=[L.ubox&&KM.boxOf(L,L.ubox),L.dbox&&KM.boxOf(L,L.dbox),L.jbox?.rect].filter(Boolean);
+  if(map.scale!==false){const sb=KM.scaleBarItems(L,map.scalePos).map(it=>it.t==='line'?{x:Math.min(it.x1,it.x2),y:Math.min(it.y1,it.y2),w:Math.abs(it.x2-it.x1),h:Math.abs(it.y2-it.y1)}:LG.bboxOf({style:MST},LG.makeItem(it.t,it)));rects.push(...sb);}
+  const segments=ps=>ps.slice(1).map((b,i)=>({x1:ps[i][0],y1:ps[i][1],x2:b[0],y2:b[1]}));
+  for(const r of selected){
+    const a=centers.get(r.from),target=centers.get(r.to);if(!a||!target){warn.push('범위 안의 지역 중심점을 찾지 못했어요.');continue;}
+    const dx=target[0]-a[0],dy=target[1]-a[1],length=Math.hypot(dx,dy);if(length<1)continue;
+    const ux=dx/length,uy=dy/length,normal=[-uy,ux];
+    const width=P.flowWidth?widths[r.v<cuts[0]?0:r.v<cuts[1]?1:2]:0.3*L.w/65;
+    let best=null;
+    for(const bend of [0.16,0.3,0.45,0.65,0.9,-0.16,-0.3,-0.45,-0.65,-0.9,1.2,-1.2]){
+      const control=[(a[0]+target[0])/2+normal[0]*length*bend,(a[1]+target[1])/2+normal[1]*length*bend];
+      const ps=Array.from({length:51},(_,i)=>{const t=i/50;return [(1-t)**2*a[0]+2*(1-t)*t*control[0]+t*t*target[0],(1-t)**2*a[1]+2*(1-t)*t*control[1]+t*t*target[1]];});
+      const segs=segments(ps);let cost=0;
+      for(const p of ps)if(p[0]<0.5||p[0]>L.w-0.5||p[1]<0.5||p[1]>L.h-0.5)cost+=1000;
+      for(const s of segs){for(const box of rects)if(isoSegmentRange([s.x1,s.y1],[s.x2,s.y2],box))cost+=500;
+        for(const old of routes)for(const b of segments(old.points))if(symbolCross(s,b)||symbolCross(b,s)){
+          // Shared origin/destination junctions inside the same region are intentional.
+          const common=[r.from,r.to].filter(c=>c===old.from||c===old.to).map(c=>centers.get(c));
+          if(!common.some(c=>Math.min(Math.hypot(s.x1-c[0],s.y1-c[1]),Math.hypot(s.x2-c[0],s.y2-c[1]))<2.5*L.w/65))cost+=100;
+        }
+      }
+      if(!best||cost<best.cost)best={cost,points:ps,control};if(!cost)break;
+    }
+    const ps=best.points,end=ps.at(-1),prev=ps.at(-2),angle=Math.atan2(end[1]-prev[1],end[0]-prev[0]);let head=Math.max(1.2*L.w/65,width*2.2),h1,h2;
+    const inDestination=q=>KM.featuresAt(L,...q).some(f=>f.p.s===r.to);
+    for(let tries=0;tries<12;tries++){const wing=0.5*head,back=[end[0]-head*Math.cos(angle),end[1]-head*Math.sin(angle)];h1=[back[0]+wing*Math.sin(angle),back[1]-wing*Math.cos(angle)];h2=[back[0]-wing*Math.sin(angle),back[1]+wing*Math.cos(angle)];if([end,h1,h2].every(inDestination))break;head*=0.75;}
+    const dash=P.flowWidth?'':dashes[r.kind],color=P.flowWidth?'#4c4c4c':'#000';
+    svg+=`<path class="ksflow" d="M${f2(a[0])} ${f2(a[1])}Q${f2(best.control[0])} ${f2(best.control[1])} ${f2(end[0])} ${f2(end[1])}" fill="none" stroke="${color}" stroke-width="${f2(width)}" stroke-linecap="round"${dash?` stroke-dasharray="${dash}"`:''}/><path d="M${f2(end[0])} ${f2(end[1])}L${f2(h1[0])} ${f2(h1[1])}L${f2(h2[0])} ${f2(h2[1])}Z" fill="${color}"/>`;
+    routes.push({...r,points:ps,width,scale:L.w/65,junctions:[a,target],headInside:[end,h1,h2].every(inDestination),cost:best.cost});
+  }
+  const flowDiv=P.flowWidth&&cuts[0]>=1000?1000:1;
+  const flowValue=v=>(v/flowDiv).toLocaleString('en-US',{maximumFractionDigits:10});
+  const rows=P.flowWidth?widths.map((w,i)=>({width:w,label:i===0?`${flowValue(cuts[0])} 미만`:i===1?`${flowValue(cuts[0])}~${flowValue(cuts[1])} 미만`:`${flowValue(cuts[1])} 이상`})):origins.map((c,i)=>({dash:dashes[i],label:KM.sidoName(c)}));
+  const fill={};if(!P.flowWidth){for(const r of routes)fill['s:'+r.to]='#e5e5e5';for(const c of origins)fill['s:'+c]='#999999';rows.push({fill:'#999999',label:'출발 지역'},{fill:'#e5e5e5',label:'도착 지역'});if(routes.some(r=>origins.includes(r.to)))warn.push('출발·도착을 겸하는 지역은 출발 음영으로 표시했어요. 도착지는 화살촉으로 확인하세요.');}
+  return {fill,warn,legend:{kind:'flow',cuts,title:P.flowWidth?`이동자 수(${flowDiv===1000?'천 ':''}${data.unit})`:null,rows,sig:'flow'+JSON.stringify(rows)},sym:{svg,labels:[],boxes:[],ext:{l:0,r:0,b:0},flowRoutes:routes}};
+}
+
 /* panel → {sym:{svg(지도 기준 좌표), labels(LG 속성, 지도 기준), boxes, ext:{l,r,b}}, legend, warn} */
 function largestUnitCenter(L,u){
   let largest=null;
@@ -158,14 +282,18 @@ function drawSymbolLayout(P,map,L,units){
     if(!v||!v.some(x=>x>0)){ miss.push(u.name); continue; } rows.push({u,v,tot:v.reduce((a,b)=>a+b,0),x:s.x,y:s.y}); }
   if(miss.length) warn.push(`값이 없는 지역 ${miss.length}곳(기호 없음): ${miss.slice(0,5).join(', ')}${miss.length>5?' 외':''}`);
   if(!rows.length) return {fill:{},legend:null,warn:warn.concat(['그릴 값이 없어요.']),sym:null};
-  const W=L.w, H=L.h; let svg=''; const labels=[]; const boxes=[]; const ext={l:0,r:0,b:0};
-  const fills=(parts||[ind.ko]).map((_,i)=>PART_FILL[i%PART_FILL.length]);
+  const W=L.w, H=L.h; let svg='<defs><pattern id="ksDots" patternUnits="userSpaceOnUse" width="0.9" height="0.9"><rect width="0.9" height="0.9" fill="#fff"/><circle cx="0.45" cy="0.45" r="0.1" fill="#000"/></pattern><pattern id="ksHatch" patternUnits="userSpaceOnUse" width="0.8" height="0.8" patternTransform="rotate(45)"><rect width="0.8" height="0.8" fill="#fff"/><line x1="0" y1="0" x2="0" y2="0.8" stroke="#000" stroke-width="0.12"/></pattern></defs>'; const labels=[]; const boxes=[]; const ext={l:0,r:0,b:0};
+  const fills=(parts||[ind.ko]).map((_,i)=>mode==='bars'&&parts.length===2?['hatch','#323232'][i]:PART_FILL[i%PART_FILL.length]);
   const lw=0.12;
   if(mode==='bubble'){
-    const vmax=Math.max(...rows.map(r=>r.tot)); const R=clamp(W*0.075,3,8);
+    const selected=parts&&Array.isArray(P.bubbleParts)?[...new Set(P.bubbleParts.filter(i=>Number.isInteger(i)&&i>=0&&i<parts.length))].slice(0,3):[];
+    const kinds=selected.length?selected.map((i,k)=>({label:parts[i],fill:['#cbcbcb','#ffffff','#585858'][k]})):[{label:'합계',fill:'#cbcbcb'}];
+    const bubbleRows=selected.length?rows.flatMap(r=>selected.map((i,k)=>({...r,tot:r.v[i],kind:k})).filter(r=>r.tot>0)):rows.map(r=>({...r,kind:0}));
+    if(!bubbleRows.length)return {fill:{},legend:null,warn:warn.concat(['고른 종류에 그릴 값이 없어요.']),sym:null};
+    const vmax=Math.max(...bubbleRows.map(r=>r.tot)); const R=W*0.096;
     const rad=v=>R*Math.sqrt(v/vmax);
     const moved=[],circles=[];
-    for(const r of rows.slice().sort((a,b)=>b.tot-a.tot)){
+    for(const r of bubbleRows.slice().sort((a,b)=>b.tot-a.tot)){
       const rr=Math.max(0.35,rad(r.tot));let x=r.x,y=r.y;
       if(x<0||x>W||y<0||y>H){
         const point=largestUnitCenter(L,r.u);if(point)[x,y]=point;
@@ -173,25 +301,25 @@ function drawSymbolLayout(P,map,L,units){
         if(cx!==x||cy!==y){const dx=x-cx,dy=y-cy,d=Math.hypot(dx,dy)||1;svg+=`<line x1="${f2(cx)}" y1="${f2(cy)}" x2="${f2(cx+dx/d*Math.min(2,d))}" y2="${f2(cy+dy/d*Math.min(2,d))}" stroke="#000" stroke-width="${lw}"/>`;}
         x=cx;y=cy;moved.push({name:r.u.name,from:[r.x,r.y],to:[x,y]});
       }
-      svg+=`<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(rr)}" fill="#c8c8c8" stroke="#000" stroke-width="${lw}"/>`;
+      svg+=`<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(rr)}" fill="${kinds[r.kind].fill}" stroke="#000" stroke-width="${lw}"/>`;
       boxes.push({x:x-rr,y:y-rr,w:2*rr,h:2*rr});circles.push({x,y,r:rr});
     }
     const overlapRatio=circleOverlapRatio(circles);
     if(overlapRatio>0.4)warn.push('원이 많이 겹쳐요. 구 합치기나 시·도 단위로 그리면 더 잘 보여요.');
-    const vs=[niceRound(vmax),niceRound(vmax/5),niceRound(vmax/25)].filter((v,i,a)=>v>0&&a.indexOf(v)===i);
+    const vs=[niceRound(vmax),niceRound(vmax/3),niceRound(vmax/25)].filter((v,i,a)=>v>0&&a.indexOf(v)===i);
     const u=ind.unit?`(${ind.unit})`:'';
-    return {fill:{},warn,sym:{svg,labels,boxes,ext,moved,overlapRatio},legend:{kind:'bubble',title:`${ind.ko}${u}`,vals:vs,rads:vs.map(rad),sig:'bubble'+ind.ko+vs.join()}};
+    return {fill:{},warn,sym:{svg,labels,boxes,ext,moved,overlapRatio},legend:{kind:'bubble',divisor:vs[0]>=10000?10000:1,title:`${ind.ko}${vs[0]>=10000?u.replace(/\(([^)]+)\)/,'(만 $1)'):u}`,kinds,vals:vs,rads:vs.map(rad),note:selected.length?`* ${kinds.map(k=>k.label).join('·')}만 나타냄.`:null,sig:'bubble'+ind.ko+selected.join(',')+vs.join()}};
   }
   const legend={kind:'box',rows:(parts||[]).map((n,i)=>({fill:fills[i],label:n}))};
   legend.sig=JSON.stringify(['box','',legend.rows.map(r=>r.fill+r.label)]);
   if(mode==='bars'){
-    const shares=rows.map(r=>r.v.map(x=>x/r.tot*100)); const smax=Math.max(...shares.flat());
+    const shares=rows.map(r=>r.v.map(x=>x/r.tot*100)); const smax=Math.max(...shares.flat()),axisMax=Math.max(10,Math.min(100,Math.ceil(smax/10)*10));
     const n=parts.length;
     const groups=rows.map((r,k)=>{
-      const scale=P._barScales?.[k]||1,ratio=7/clamp(W*0.09,4,7);
-      const bw=1.1*ratio*scale,gap=0.2*ratio*scale,hb=7*scale;
+      const scale=P._barScales?.[k]||1,ratio=(W*0.22835)/clamp(W*0.09,4,7);
+      const bw=1.1*ratio*scale,gap=0.2*ratio*scale,hb=W*0.22835*scale;
       const center=P._barSlots?.[k]||{x:r.x,y:r.y};
-      return {center,bw,gap,hb,tw:n*bw+(n-1)*gap,moved:Math.hypot(center.x-r.x,center.y-r.y)>0.05};
+      return {center,bw,gap,hb,font:11.5*W/65*scale,tw:n*bw+(n-1)*gap,moved:Math.hypot(center.x-r.x,center.y-r.y)>0.05};
     });
     rows.forEach((r,k)=>{
       const g=groups[k],x0=g.center.x-g.tw/2,base=g.center.y+g.hb/2;
@@ -200,16 +328,22 @@ function drawSymbolLayout(P,map,L,units){
         for(let j=1;j<route.length;j++)svg+=`<line class="ksleader" x1="${f2(route[j-1][0])}" y1="${f2(route[j-1][1])}" x2="${f2(route[j][0])}" y2="${f2(route[j][1])}" stroke="#000" stroke-width="${lw}"/>`;
         svg+=`<circle cx="${f2(r.x)}" cy="${f2(r.y)}" r="0.5" fill="#000"/>`;
       }
-      shares[k].forEach((sv,i)=>{const h=Math.max(0.15,g.hb*sv/smax);svg+=`<rect x="${f2(x0+i*(g.bw+g.gap))}" y="${f2(base-h)}" width="${f2(g.bw)}" height="${f2(h)}" fill="${fills[i]}" stroke="#000" stroke-width="${lw}"/>`;});
+      shares[k].forEach((sv,i)=>{const h=Math.max(0.15,g.hb*sv/axisMax);svg+=`<rect x="${f2(x0+i*(g.bw+g.gap))}" y="${f2(base-h)}" width="${f2(g.bw)}" height="${f2(h)}" fill="${symbolFill(fills[i])}" stroke="#000" stroke-width="${lw}"/>`;});
       svg+=`<line x1="${f2(x0-0.4)}" y1="${f2(base)}" x2="${f2(x0+g.tw+0.4)}" y2="${f2(base)}" stroke="#000" stroke-width="0.18"/>`;
-      boxes.push({x:x0-0.4,y:base-g.hb,w:g.tw+0.8,h:g.hb});
+      const ax=x0-0.8,aw=tw(fmt(axisMax),g.font,'serif')+1.4;
+      svg+=`<line x1="${f2(ax)}" y1="${f2(base)}" x2="${f2(ax)}" y2="${f2(base-g.hb)}" stroke="#000" stroke-width="0.12"/>`;
+      const own=[];
+      for(const f of [0,0.5,1]){const y=base-g.hb*f;svg+=`<line x1="${f2(ax-0.5)}" y1="${f2(y)}" x2="${f2(ax)}" y2="${f2(y)}" stroke="#000" stroke-width="0.12"/>`;own.push({t:'sym',x:ax-aw/2,y,text:fmt(axisMax*f),size:g.font,fam:'serif',box:'none',km:'kstat'});}
+      own.push({t:'sym',x:ax-aw/2,y:base-g.hb-g.font*PT*1.4,text:'(%)',size:g.font,fam:'serif',box:'none',km:'kstat'});
+      labels.push(...own);const bb=own.map(l=>LG.bboxOf({style:MST},LG.makeItem(l.t,l)));const left=Math.min(x0-0.4,...bb.map(b=>b.x)),top=Math.min(base-g.hb,...bb.map(b=>b.y)),bottom=Math.max(base,...bb.map(b=>b.y+b.h));
+      boxes.push({x:left,y:top,w:x0+g.tw+0.4-left,h:bottom-top});
     });
     legend.note=`* 막대는 지역별 ${ind.ko}에서 각 항목이 차지하는 비율임.`;
-    return {fill:{},warn,sym:{svg,labels,boxes,ext,barHeights:shares.map((values,k)=>Math.max(...values.map(v=>Math.max(0.15,groups[k].hb*v/smax)))),barScales:groups.map((_,k)=>P._barScales?.[k]||1)},legend};
+    return {fill:{},warn,sym:{svg,labels,boxes,ext,targets:rows.map(r=>({x:r.x,y:r.y})),barHeights:shares.map((values,k)=>Math.max(...values.map(v=>Math.max(0.15,groups[k].hb*v/axisMax)))),barScales:groups.map((_,k)=>P._barScales?.[k]||1)},legend};
   }
   /* 원그래프: 8곳 이하면 지도 밖 좌우 여백에 크게 + 지시선, 많으면 지역 위에 작게 */
   const outside=P.place==='inside'?false:P.place==='outside'?true:rows.length<=8;
-  const R=outside?clamp(W*0.16,7,11):clamp(W*0.045,2.2,4);
+  const R=outside?W*0.354:clamp(W*0.045,2.2,4);
   const slot=[];
   if(outside){
     const gap=3.2, lab=4.2, minDy=2*R+gap;
@@ -221,37 +355,48 @@ function drawSymbolLayout(P,map,L,units){
   } else rows.forEach((r,i)=>slot[i]={x:r.x,y:r.y});
   if(P._slots) slot.forEach((p,i)=>Object.assign(p,P._slots[i]));
   const blockedLeaders=[];
-  if(P._avoidLeaders) rows.forEach((r,i)=>{const c=slot[i],dx=r.x-c.x,dy=r.y-c.y,d=Math.hypot(dx,dy)||1;blockedLeaders.push({x1:c.x+dx/d*R,y1:c.y+dy/d*R,x2:r.x,y2:r.y});});
+  const mainRoutes=rows.map((r,i)=>{
+    const c=slot[i],dx=r.x-c.x,dy=r.y-c.y,d=Math.hypot(dx,dy)||1,end=[r.x,r.y];let route=[[c.x+dx/d*R,c.y+dy/d*R],end];
+    if(P._routeLeaders){const obstacles=slot.filter((_,j)=>j!==i).map(q=>({x:q.x-R,y:q.y-R,w:2*R,h:2*R}));
+      for(const angle of [Math.atan2(dy,dx),0,Math.PI,-Math.PI/2,Math.PI/2]){
+        const start=[c.x+Math.cos(angle)*R,c.y+Math.sin(angle)*R],candidate=barLeaderRoute(start,end,obstacles,blockedLeaders);
+        if(candidate&&!candidate.slice(1).some((b,j)=>slot.some(q=>symbolLineHitsCircle({x1:candidate[j][0],y1:candidate[j][1],x2:b[0],y2:b[1]},q.x,q.y,R)))){route=candidate;break;}
+      }
+    }
+    if(P._avoidLeaders)for(let j=1;j<route.length;j++)blockedLeaders.push({x1:route[j-1][0],y1:route[j-1][1],x2:route[j][0],y2:route[j][1]});
+    return route;
+  });
+  const pctSize=16*W/65;
   let small=0;
   let unitNote=false;
   /* 바깥 글자 자리 찾기: 이미 놓은 글자 상자, 모든 원(자기 원 포함)과 겹치지 않게 반지름·각도를 바꿔 본다 */
   const taken=[]; const circ=rows.map((r,i)=>slot[i]);
   const boxOf=(x,y,t,fs)=>{ const ln=String(t).split('\n'); const w=Math.max(...ln.map(q=>tw(q,fs,'serif'))), h=ln.length*fs*PT*1.25; return {x:x-w/2-0.45,y:y-h/2-0.4,w:w+0.9,h:h+0.8}; };   /* LG 기호 상자(여백 0.3)보다 조금 넉넉히 */
   const hitC=(b,R0)=>circ.some(o=>{ const qx=Math.max(Math.abs(o.x-(b.x+b.w/2))-b.w/2,0), qy=Math.max(Math.abs(o.y-(b.y+b.h/2))-b.h/2,0); return Math.hypot(qx,qy)<R0+0.15; });
-  const free=b=>!taken.some(o=>ovl(o,b));
+  const free=b=>!taken.some(o=>ovl(o,b))&&!(P._avoidLeaders&&blockedLeaders.some(l=>isoSegmentRange([l.x1,l.y1],[l.x2,l.y2],b)));
   if(outside) circ.forEach(o=>taken.push({x:o.x-R*0.5,y:o.y-R*0.5,w:R,h:R}));   /* 도넛 가운데(합계 자리)는 미리 비워 둔다 */
   rows.forEach((r,i)=>{ const c=slot[i]; let a=-Math.PI/2; const outs=[]; const big=r.v.indexOf(Math.max(...r.v));   /* '(%)'는 가장 큰 조각 값 아래에 한 번 */
-    if(outside||Math.hypot(r.x-c.x,r.y-c.y)>0.05){ const dx=r.x-c.x, dy=r.y-c.y, d=Math.hypot(dx,dy)||1; svg+=`<line x1="${f2(c.x+dx/d*R)}" y1="${f2(c.y+dy/d*R)}" x2="${f2(r.x)}" y2="${f2(r.y)}" stroke="#000" stroke-width="${lw}"/><circle cx="${f2(r.x)}" cy="${f2(r.y)}" r="0.5" fill="#000"/>`; }
-    r.v.forEach((v,k)=>{ if(!(v>0)) return; const a1=a+v/r.tot*Math.PI*2; svg+=`<path d="${wedge(c.x,c.y,R,a,a1)}" fill="${fills[k]}" stroke="#000" stroke-width="${lw}"/>`;
+    if(outside||Math.hypot(r.x-c.x,r.y-c.y)>0.05){const route=mainRoutes[i];for(let j=1;j<route.length;j++)svg+=`<line x1="${f2(route[j-1][0])}" y1="${f2(route[j-1][1])}" x2="${f2(route[j][0])}" y2="${f2(route[j][1])}" stroke="#000" stroke-width="${lw}"/>`;svg+=`<circle cx="${f2(r.x)}" cy="${f2(r.y)}" r="${f2(W*0.0235)}" fill="#000" class="ksanchor"/>`; }
+    r.v.forEach((v,k)=>{ if(!(v>0)) return; const a1=a+v/r.tot*Math.PI*2; svg+=`<path d="${wedge(c.x,c.y,R,a,a1)}" fill="${symbolFill(fills[k])}" stroke="#000" stroke-width="${lw}"/>`;
       if(outside){ const pct=v/r.tot*100, m=(a+a1)/2; const txt=pct.toFixed(1)+(k===big?'\n(%)':'');
         if(pct>=7){ const hr=R*0.45; let t=txt, best=null;
           /* 도넛 구멍과 겹치지 않는 반지름을 찾고, 두 줄이 안 들어가면 '(%)'를 빼서 한 줄로 */
-          for(const tt of k===big?[txt,pct.toFixed(1)]:[txt]){ const ln=tt.split('\n'); const lw0=Math.max(...ln.map(q=>tw(q,6,'serif'))), lh0=ln.length*6*PT*1.2;
+          for(const tt of k===big?[txt,pct.toFixed(1)]:[txt]){ const ln=tt.split('\n'); const lw0=Math.max(...ln.map(q=>tw(q,pctSize,'serif'))), lh0=ln.length*pctSize*PT*1.2;
             for(let f=0.68;f<=0.9&&!best;f+=0.02){ const x=c.x+R*f*Math.cos(m), y=c.y+R*f*Math.sin(m); const qx=Math.max(Math.abs(x-c.x)-lw0/2,0), qy=Math.max(Math.abs(y-c.y)-lh0/2,0);
               if(Math.hypot(qx,qy)>hr+0.15&&Math.hypot(Math.abs(x-c.x)+lw0/2,Math.abs(y-c.y)+lh0/2)<R+1.2){ best={x,y}; t=tt; } }
             if(best) break; }
           if(!best){ const rr=R*0.76; best={x:c.x+rr*Math.cos(m),y:c.y+rr*Math.sin(m)}; }
           if(t!==txt) unitNote=true;
-          taken.push(boxOf(best.x,best.y,t,6)); labels.push({t:'sym',x:best.x,y:best.y,text:t,size:6,fam:'serif',box:dark(fills[k])?'halo':'none',km:'kstat'}); }
+          taken.push(boxOf(best.x,best.y,t,pctSize)); labels.push({t:'sym',x:best.x,y:best.y,text:t,size:pctSize,fam:'serif',box:dark(fills[k])?'halo':'none',km:'kstat'}); }
         else if(pct>=0.5){ let pos=null;
-          for(const da of [0,0.22,-0.22,0.45,-0.45]) { for(const ro of [R+2.2,R+3.8,R+5.4]){ const mm=m+da; const x=c.x+ro*Math.cos(mm), y=c.y+ro*Math.sin(mm); const b=boxOf(x,y,pct.toFixed(1),6); const line={x1:c.x+R*Math.cos(m),y1:c.y+R*Math.sin(m),x2:x-(b.w/2+0.2)*Math.cos(mm),y2:y-(b.h/2+0.2)*Math.sin(mm)}; if(free(b)&&!hitC(b,R)&&!blockedLeaders.some(l=>symbolCross(line,l))){ pos={x,y,mm,ro,b}; if(P._avoidLeaders)blockedLeaders.push(line); break; } } if(pos) break; }
+          for(const da of [0,0.22,-0.22,0.45,-0.45]) { for(const ro of [R+2.2,R+3.8,R+5.4]){ const mm=m+da; const x=c.x+ro*Math.cos(mm), y=c.y+ro*Math.sin(mm); const b=boxOf(x,y,pct.toFixed(1),pctSize); const line={x1:c.x+R*Math.cos(m),y1:c.y+R*Math.sin(m),x2:x-(b.w/2+0.2)*Math.cos(mm),y2:y-(b.h/2+0.2)*Math.sin(mm)}; if(free(b)&&!hitC(b,R)&&!slot.some(q=>symbolLineHitsCircle(line,q.x,q.y,R))&&!blockedLeaders.some(l=>symbolCross(line,l))){ pos={x,y,mm,ro,b}; if(P._avoidLeaders)blockedLeaders.push(line); break; } } if(pos) break; }
           if(!pos){ small++; a=a1; return; }
           taken.push(pos.b); svg+=`<line x1="${f2(c.x+R*Math.cos(m))}" y1="${f2(c.y+R*Math.sin(m))}" x2="${f2(pos.x-(pos.b.w/2+0.2)*Math.cos(pos.mm))}" y2="${f2(pos.y-(pos.b.h/2+0.2)*Math.sin(pos.mm))}" stroke="#000" stroke-width="${lw}"/>`;
-          labels.push({t:'sym',x:pos.x,y:pos.y,text:pct.toFixed(1),size:6,fam:'serif',box:'none',km:'kstat'}); }
+          labels.push({t:'sym',x:pos.x,y:pos.y,text:pct.toFixed(1),size:pctSize,fam:'serif',box:'none',km:'kstat'}); }
         else small++; }
       a=a1; });
     if(outside){ const hr=R*0.5; svg+=`<circle cx="${f2(c.x)}" cy="${f2(c.y)}" r="${f2(hr)}" fill="#fff" stroke="#000" stroke-width="${lw}"/>`;
-      const sc=scaleUnit(r.tot,ind.unit||''); let fs=5; const tw1=Math.max(tw(sc.v,fs,'serif'),tw(sc.u,fs,'serif')); if(tw1>2*hr-0.4) fs=Math.max(3.8,fs*(2*hr-0.4)/tw1);
+      const sc=scaleUnit(r.tot,ind.unit||''); let fs=13.4*W/65; const tw1=Math.max(tw(sc.v,fs,'serif'),tw(sc.u,fs,'serif')); if(tw1>2*hr-0.4) fs=Math.max(3.8,fs*(2*hr-0.4)/tw1);
       taken.push(boxOf(c.x,c.y,sc.v+(sc.u?'\n'+sc.u:''),fs)); labels.push({t:'sym',x:c.x,y:c.y,text:sc.v+(sc.u?'\n'+sc.u:''),size:+fs.toFixed(2),fam:'serif',box:'none',km:'kstat'}); }
     const pad=outside?3.4:0; boxes.push({x:c.x-R-pad,y:c.y-R-pad,w:2*R+2*pad,h:2*R+2*pad}); });
   if(small) warn.push(`작은 조각 ${small}개는 0.5% 미만이거나 글자 자리가 없어 값을 쓰지 않았어요.`);
@@ -267,29 +412,44 @@ function symbolCross(a,b){
   const epsilon=0.05/Math.max(1,Math.hypot(dx,dy));
   return t>epsilon&&t<1-epsilon&&u>0&&u<1;
 }
+function symbolLineHitsCircle(l,cx,cy,r){const dx=l.x2-l.x1,dy=l.y2-l.y1,d=dx*dx+dy*dy;if(!d)return false;const t=((cx-l.x1)*dx+(cy-l.y1)*dy)/d;return t>0&&t<1&&Math.hypot(l.x1+t*dx-cx,l.y1+t*dy-cy)<r-0.05;}
 function symbolLines(sym){
-  return Array.from(sym.svg.matchAll(/<line\s+([^>]+)>/g),m=>{
+  return Array.from(sym.svg.replace(/<defs>[\s\S]*?<\/defs>/g,'').matchAll(/<line\s+([^>]+)>/g),m=>{
     const values={};for(const a of m[1].matchAll(/(\w+)="([^"]*)"/g))values[a[1]]=a[2];
-    return {x1:+values.x1,y1:+values.y1,x2:+values.x2,y2:+values.y2};
+    return {x1:+values.x1,y1:+values.y1,x2:+values.x2,y2:+values.y2,class:values.class};
   });
 }
+const routeVisibilityCaches=new WeakMap();
 function barLeaderRoute(start,end,obstacles,leaders){
-  const nodes=[start,end];
+  let nodes=[start,end];
   /* 다른 막대 묶음과 0.8 mm 이상 떨어져 지나가게(0.15 mm로는 인쇄하면 닿아 보임) */
   const GAP=0.8, grow=r=>({x:r.x-GAP,y:r.y-GAP,w:r.w+2*GAP,h:r.h+2*GAP});
+  const pointDistance=(p,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],dd=dx*dx+dy*dy,t=dd?clamp(((p[0]-a[0])*dx+(p[1]-a[1])*dy)/dd,0,1):0;return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy);};
+  const blocked=p=>obstacles.some(r=>p[0]>r.x-GAP&&p[0]<r.x+r.w+GAP&&p[1]>r.y-GAP&&p[1]<r.y+r.h+GAP)||leaders.some(l=>pointDistance(p,[l.x1,l.y1],[l.x2,l.y2])<0.2);
+  if(blocked(start)||blocked(end))return null;
   for(const b of obstacles)for(const x of [b.x-GAP-0.1,b.x+b.w+GAP+0.1])for(const y of [b.y-GAP-0.1,b.y+b.h+GAP+0.1])nodes.push([x,y]);
-  for(const l of leaders)for(const p of [[l.x1,l.y1],[l.x2,l.y2]])for(const dx of [-0.15,0.15])for(const dy of [-0.15,0.15])nodes.push([p[0]+dx,p[1]+dy]);
-  const visible=(a,b)=>!obstacles.some(rect=>isoSegmentRange(a,b,grow(rect)))&&!leaders.some(l=>symbolCross({x1:a[0],y1:a[1],x2:b[0],y2:b[1]},l));
+  for(const l of leaders)for(const p of [[l.x1,l.y1],[l.x2,l.y2]])for(const dx of [-0.6,0.6])for(const dy of [-0.6,0.6])nodes.push([p[0]+dx,p[1]+dy]);
+  // A leader leaves its own box through an edge. Those junctions are vertices
+  // of the combined obstacle, even though neither is an original box corner.
+  for(const l of leaders){const a=[l.x1,l.y1],b=[l.x2,l.y2],d=Math.hypot(b[0]-a[0],b[1]-a[1]);if(!d)continue;const ux=(b[0]-a[0])/d,uy=(b[1]-a[1])/d;
+    for(const rect of obstacles){const range=isoSegmentRange(a,b,grow(rect));if(!range)continue;
+      for(const t of range){const x=a[0]+t*(b[0]-a[0]),y=a[1]+t*(b[1]-a[1]);for(const along of [-0.6,0.6])for(const side of [-0.6,0.6])nodes.push([x+along*ux-side*uy,y+along*uy+side*ux]);}
+    }
+  }
+  const keys=new Set();nodes=nodes.filter((p,i)=>{const key=p.map(v=>v.toFixed(4)).join(',');if(keys.has(key)||i>1&&blocked(p))return false;keys.add(key);return true;});
+  let cache=routeVisibilityCaches.get(obstacles);if(!cache||cache.count!==leaders.length){cache={count:leaders.length,edges:new Map()};routeVisibilityCaches.set(obstacles,cache);}
+  const visible=(a,b)=>{const key=[a,b].map(p=>p.map(v=>v.toFixed(4)).join(',')).sort().join('|');if(cache.edges.has(key))return cache.edges.get(key);const ok=!obstacles.some(rect=>isoSegmentRange(a,b,grow(rect)))&&!leaders.some(l=>{const c=[l.x1,l.y1],d=[l.x2,l.y2];return symbolCross({x1:a[0],y1:a[1],x2:b[0],y2:b[1]},l)||Math.min(pointDistance(a,c,d),pointDistance(b,c,d),pointDistance(c,a,b),pointDistance(d,a,b))<0.2;});cache.edges.set(key,ok);return ok;};
   const distances=nodes.map(()=>Infinity),previous=nodes.map(()=>-1),done=new Set();distances[0]=0;
   for(let step=0;step<nodes.length;step++){
     let current=-1;
-    for(let i=0;i<nodes.length;i++)if(!done.has(i)&&(current<0||distances[i]<distances[current]))current=i;
+    for(let i=0;i<nodes.length;i++)if(!done.has(i)&&(current<0||distances[i]+Math.hypot(nodes[i][0]-end[0],nodes[i][1]-end[1])<distances[current]+Math.hypot(nodes[current][0]-end[0],nodes[current][1]-end[1])))current=i;
     if(current<0||!Number.isFinite(distances[current]))return null;
     if(current===1){const path=[];for(let i=1;i>=0;i=previous[i])path.unshift(nodes[i]);return path;}
     done.add(current);
     for(let next=0;next<nodes.length;next++){
-      if(done.has(next)||!visible(nodes[current],nodes[next]))continue;
+      if(done.has(next))continue;
       const distance=distances[current]+Math.hypot(nodes[current][0]-nodes[next][0],nodes[current][1]-nodes[next][1]);
+      if(distance>=distances[next]||!visible(nodes[current],nodes[next]))continue;
       if(distance<distances[next]){distances[next]=distance;previous[next]=current;}
     }
   }
@@ -318,46 +478,77 @@ function symbolLayout(P,map,L,units){
     config=fits?{...P,_slots:slots}:{...P,place:'outside'};
     result=drawSymbolLayout(config,map,L,units);
   }
-  if(P.mode==='bars'&&collides(result.sym)){
+  if(P.mode==='bars'){
     const overlap=(a,b)=>Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x)>0.05&&Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y)>0.05;
+    const reserved=['ubox','dbox','jbox'].filter(k=>L[k]).map(k=>KM.boxOf(L,L[k]));
+    if(map.scale!==false){const bs=KM.scaleBarItems(L,map.scalePos).map(s=>s.t==='line'?{x:Math.min(s.x1,s.x2),y:Math.min(s.y1,s.y2),w:Math.abs(s.x2-s.x1),h:Math.abs(s.y2-s.y1)}:LG.bboxOf({style:MST},LG.makeItem(s.t,s)));const x=Math.min(...bs.map(b=>b.x)),y=Math.min(...bs.map(b=>b.y));reserved.push({x,y,w:Math.max(...bs.map(b=>b.x+b.w))-x,h:Math.max(...bs.map(b=>b.y+b.h))-y});}
     const conflicts=boxes=>{
       const set=new Set();
       boxes.forEach((a,i)=>boxes.slice(i+1).forEach((b,j)=>{if(overlap(a,b)){set.add(i);set.add(i+j+1);}}));
+      boxes.forEach((b,i)=>{if(reserved.some(r=>overlap(b,r)))set.add(i);});
       return set;
     };
     const original=result.sym.boxes.map(b=>({...b}));
+    const targets=result.sym.targets;
     const scales=original.map((_,i)=>conflicts(original).has(i)?0.6:1);
     config={...P,_barScales:scales};
     result=drawSymbolLayout(config,map,L,units);
     const pending=conflicts(result.sym.boxes);
     if(pending.size){
-      const fixed=result.sym.boxes.filter((_,i)=>!pending.has(i));
+      const fixed=result.sym.boxes.filter((_,i)=>!pending.has(i)).concat(reserved);
+      const offsets=result.sym.boxes.map((b,i)=>({x:b.x+b.w/2-(targets[i]?.x||0),y:b.y+b.h/2-(targets[i]?.y||0)}));
       const slots=Array(original.length).fill(null),routes=Array(original.length).fill(null),leaders=[];
-      for(const index of pending){
-        const b=result.sym.boxes[index],origin=original[index],target={x:origin.x+origin.w/2,y:origin.y+origin.h/2};
+      const routeOrder=[...pending].sort((a,b)=>Math.min(targets[b].x,L.w-targets[b].x)-Math.min(targets[a].x,L.w-targets[a].x));
+      for(const index of pending.size>6?[]:routeOrder){
+        const b=result.sym.boxes[index],target=targets[index];
         let choice=null;
         const candidates=[];
-        for(const side of [-1,1])for(let y=b.h/2+0.5;y<L.h-b.h/2;y+=1){const x=side<0?-b.w/2-2:L.w+b.w/2+2;candidates.push({x,y});}
+        const ys=new Set([Math.max(b.h/2+0.5,target.y),b.h/2+0.5]);
+        for(const f of fixed){if(f.y-b.h/2-2>b.h/2)ys.add(f.y-b.h/2-2);ys.add(f.y+f.h+b.h/2+2);}
+        for(let y=b.h/2+0.5;y<L.h+Math.ceil(pending.size/2)*(b.h+2);y+=b.h+2)ys.add(y);
+        for(const side of [-1,1])for(const y of ys){const x=side<0?-b.w/2-2:L.w+b.w/2+2;candidates.push({x,y});}
         candidates.sort((a,b)=>Math.hypot(a.x-target.x,a.y-target.y)-Math.hypot(b.x-target.x,b.y-target.y));
+        const obstacles=fixed.filter(f=>!reserved.includes(f)||target.x<f.x||target.x>f.x+f.w||target.y<f.y||target.y>f.y+f.h).concat(targets.filter((_,j)=>j!==index).map(t=>({x:t.x-0.1,y:t.y-0.1,w:0.2,h:0.2})));
         for(const point of candidates){
           const candidate={x:point.x-b.w/2,y:point.y-b.h/2,w:b.w,h:b.h};
-          if(fixed.some(f=>overlap(f,candidate)))continue;
-          const route=barLeaderRoute([point.x,point.y],[target.x,target.y],fixed,leaders);if(!route)continue;
+          const clearance={x:candidate.x-0.85,y:candidate.y-0.85,w:candidate.w+1.7,h:candidate.h+1.7};
+          if(fixed.some(f=>overlap({x:f.x-0.85,y:f.y-0.85,w:f.w+1.7,h:f.h+1.7},clearance))||leaders.some(l=>isoSegmentRange([l.x1,l.y1],[l.x2,l.y2],clearance)))continue;
+          const route=barLeaderRoute([point.x,point.y],[target.x,target.y],obstacles,leaders);if(!route)continue;
           choice=point;routes[index]=route;fixed.push(candidate);
           for(let j=1;j<route.length;j++)leaders.push({x1:route[j-1][0],y1:route[j-1][1],x2:route[j][0],y2:route[j][1]});
           break;
         }
-        if(choice)slots[index]=choice;
+        if(choice)slots[index]={x:choice.x-offsets[index].x,y:choice.y-offsets[index].y};
       }
       config={...config,_barSlots:slots,_barRoutes:routes};
       result=drawSymbolLayout(config,map,L,units);
+      const drawn=symbolLines(result.sym).filter(l=>l.class==='ksleader');
+      const crossing=drawn.some((l,i)=>drawn.slice(i+1).some(o=>symbolCross(l,o)||symbolCross(o,l)));
+      if(pending.size>6||conflicts(result.sym.boxes).size||crossing){
+        // Dense maps need ordered boundary labels rather than a sequence of
+        // shortest paths which can close off the remaining interior targets.
+        const columnSlots=Array(original.length),columnRoutes=Array(original.length);
+        for(const side of [-1,1]){
+          const ids=targets.map((_,i)=>i).filter(i=>(targets[i].x<L.w/2?-1:1)===side).sort((a,b)=>targets[a].y-targets[b].y);
+          const lanes=ids.length*0.35;let bottom=0;
+          ids.forEach((i,j)=>{const b=result.sym.boxes[i],t=targets[i],offset=offsets[i],cx=side<0?-lanes-2-b.w/2:L.w+lanes+2+b.w/2,cy=Math.max(t.y+offset.y,bottom+b.h/2+2);
+            bottom=cy+b.h/2;const center={x:cx-offset.x,y:cy-offset.y},lane=side<0?-1-(ids.length-j)*0.35:L.w+1+(ids.length-j)*0.35;
+            const edge=side<0?cx+b.w/2-0.2:cx-b.w/2+0.2;
+            columnSlots[i]=center;columnRoutes[i]=[[edge,center.y],[lane,center.y],[lane,t.y],[t.x,t.y]].filter((p,k,a)=>!k||Math.hypot(p[0]-a[k-1][0],p[1]-a[k-1][1])>1e-8);
+          });
+        }
+        result=drawSymbolLayout({...P,_barScales:scales,_barSlots:columnSlots,_barRoutes:columnRoutes},map,L,units);
+        result.warn.push('겹침을 피하려고 막대 묶음을 지도 양옆에 놓았어요. 그릴 지역을 줄이면 그림을 더 짧게 만들 수 있어요.');
+      }
     }
   }
   if(P.mode==='pie'){
     const lines=symbolLines(result.sym);
-    if(lines.some((line,i)=>lines.slice(i+1).some(other=>symbolCross(line,other))))result=drawSymbolLayout({...config,_avoidLeaders:true},map,L,units);
+    const cs=circles(result.sym);
+    if(lines.some((line,i)=>lines.slice(i+1).some(other=>symbolCross(line,other))||cs.some(c=>symbolLineHitsCircle(line,c.x,c.y,c.r))))result=drawSymbolLayout({...config,_avoidLeaders:true,_routeLeaders:true},map,L,units);
   }
   const bounds=result.sym.boxes.map(b=>result.sym.outside?{x:b.x+3.4,y:b.y+3.4,w:b.w-6.8,h:b.h-6.8}:b);
+  for(const l of symbolLines(result.sym))bounds.push({x:Math.min(l.x1,l.x2),y:Math.min(l.y1,l.y2),w:Math.abs(l.x2-l.x1),h:Math.abs(l.y2-l.y1)});
   for(const item of result.sym.labels)bounds.push(LG.bboxOf({style:MST},LG.makeItem(item.t,item)));
   const left=Math.min(0,...bounds.map(b=>b.x)),right=Math.max(L.w,...bounds.map(b=>b.x+b.w));
   const top=Math.min(0,...bounds.map(b=>b.y)),bottom=Math.max(L.h,...bounds.map(b=>b.y+b.h));
@@ -433,11 +624,21 @@ function tpsSurface(pts,lambda){
   return cached;
 }
 function interpolate(pts,lat,lon,lambda){return tpsSurface(pts,lambda)?.evaluate(lat,lon)??null;}
+function isoFillStep(lo,hi){
+  const bands=s=>Math.max(1,Math.ceil(hi/s)-Math.ceil(lo/s)+1);
+  let s=Math.max(1,niceRound((hi-lo)/6));
+  const nice=[1,1.5,2,2.5,3,4,5,6,7,8,10];
+  for(let n=0;n<30&&bands(s)>5;n++){
+    const e=10**Math.floor(Math.log10(s));
+    s=nice.map(v=>v*e).find(v=>v>s*(1+1e-9))||e*15;
+  }
+  return s;
+}
 function isoContours(P){
   const pts=isoPoints(P);
   if(pts.length<3)return {pts,lines:[],step:1,warn:['등치선에는 유효한 지점이 3개 이상 필요해요.']};
   const lo=Math.min(...pts.map(p=>p.v)),hi=Math.max(...pts.map(p=>p.v));
-  const step=Number.isFinite(+P.step)&&+P.step>0?+P.step:Math.max(1,niceRound((hi-lo)/6));
+  const step=Number.isFinite(+P.step)&&+P.step>0?+P.step:P.isoFill===true?isoFillStep(lo,hi):Math.max(1,niceRound((hi-lo)/6));
   if((hi-lo)/step>200)return {pts,lines:[],step,warn:['등치선 간격을 더 크게 정해 주세요.']};
   const nx=141,ny=131,x0=124,y0=32.5,h=0.05;
   const surface=tpsSurface(pts,P.lambda);
@@ -488,7 +689,7 @@ function isoLabelCrosses(rect,owner,mode,lines){
     const points=line.points;
     for(let i=1;i<points.length;i++){
       const a=points[i-1],b=points[i],range=isoSegmentRange(a,b,rect);if(!range)continue;
-      if(id===owner&&[points[0],points.at(-1)].some(end=>range.every(t=>Math.hypot(a[0]+(b[0]-a[0])*t-end[0],a[1]+(b[1]-a[1])*t-end[1])<=0.6)))continue;
+      if(id===owner&&mode==='end'&&[points[0],points.at(-1)].some(end=>range.every(t=>Math.hypot(a[0]+(b[0]-a[0])*t-end[0],a[1]+(b[1]-a[1])*t-end[1])<=0.6)))continue;
       return true;
     }
   }
@@ -511,18 +712,58 @@ function isoMainlandContains(L,point){
   }
   return inside;
 }
+/* Reuse the sampled TPS surface; only clip and colour its value bands. */
+function isoBands(model,L){
+  if(!model.grid||!model.pts.length)return null;
+  const lo=Math.min(...model.pts.map(p=>p.v)),hi=Math.max(...model.pts.map(p=>p.v));
+  const levels=[];for(let v=Math.ceil(lo/model.step)*model.step;v<hi;v+=model.step)levels.push(+v.toPrecision(10));
+  const colors=Array.from({length:levels.length+1},(_,i)=>{
+    const t=levels.length?i/levels.length:0,pos=t*4,k=Math.min(3,Math.floor(pos)),f=pos-k;
+    const a=parseInt(GRAY.ord[5][k].slice(1,3),16),b=parseInt(GRAY.ord[5][k+1].slice(1,3),16);
+    return '#'+Math.round(a+(b-a)*f).toString(16).padStart(2,'0').repeat(3);
+  });
+  const paths=colors.map(()=>[]),g=model.grid,ny=g.values.length,nx=g.values[0].length;
+  const band=v=>levels.findIndex(b=>v<b)<0?levels.length:levels.findIndex(b=>v<b);
+  const point=(x,y)=>KM.toPage(L,...stationXY(g.lat+y*g.step,g.lon+x*g.step));
+  const add=(b,poly)=>{if(poly.length<3)return;paths[b].push('M'+poly.map(p=>{const q=point(p[0],p[1]);return f2(q[0])+' '+f2(q[1]);}).join('L')+'Z');};
+  const clip=(poly,v,above)=>{const out=[];for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length],ia=above?a[2]>=v:a[2]<=v,ib=above?b[2]>=v:b[2]<=v;if(ia)out.push(a);if(ia!==ib){const f=(v-a[2])/(b[2]-a[2]);out.push([a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,v]);}}return out;};
+  for(let y=0;y<ny-1;y++)for(let x=0;x<nx-1;){
+    const cell=z=>[[z,y,g.values[y][z]],[z+1,y,g.values[y][z+1]],[z+1,y+1,g.values[y+1][z+1]],[z,y+1,g.values[y+1][z]]];
+    const ps=cell(x),bs=ps.map(p=>band(p[2]));
+    if(bs.every(b=>b===bs[0])){
+      let end=x+1;while(end<nx-1&&cell(end).every(p=>band(p[2])===bs[0]))end++;
+      const edge=[];for(let z=x;z<=end;z++)edge.push([z,y]);for(let z=end;z>=x;z--)edge.push([z,y+1]);
+      add(bs[0],edge);x=end;continue;
+    }
+    for(const tri of [[ps[0],ps[1],ps[2]],[ps[0],ps[2],ps[3]]])for(let b=Math.min(...bs);b<=Math.max(...bs);b++){
+      let poly=tri;if(b>0)poly=clip(poly,levels[b-1],true);if(b<levels.length&&poly.length)poly=clip(poly,levels[b],false);add(b,poly);
+    }
+    x++;
+  }
+  return {levels,colors,svg:paths.map((ds,i)=>`<path d="${ds.join('')}" fill="${colors[i]}" stroke="${colors[i]}" stroke-width="0.08" stroke-linejoin="round"/>`).join('')};
+}
 function isoLayout(P,map,L){
   const model=isoContours(P),lines=[],labels=[],taken=[];
+  const labelPt=11*L.w/65;
+  const bands=P.isoFill===true?isoBands(model,L):null;
+  let bandLegend=null;
+  if(bands){
+    const pt=10*L.w/65,unit=typeof window!=='undefined'?window.GMDATA?.knormals?.vars?.[P.key]?.unit:null,u=['℃','mm','%'].includes(unit)?'('+unit+')':'';
+    const cell=Math.max(5*L.w/65,...bands.levels.map(v=>tw(fmt(v),pt,'serif')+1.5)),uw=tw(u,pt,'serif'),width=cell*bands.colors.length+uw+1;
+    const box={x:Math.max(0.5,L.w-width-0.5),y:0.6,w:width,h:9.5*L.w/65};
+    const clear=width<L.w-1&&Array.from({length:80},(_,j)=>{const x=box.x+box.w*((j%10)+0.5)/10,y=box.y+box.h*(Math.floor(j/10)+0.5)/8;return KM.featuresAt(L,x,y).length;}).every(n=>n===0);
+    bandLegend={...box,inside:clear,land:0,pt,cell,unit:u};
+  }
   const reserved=['ubox','dbox'].filter(k=>L[k]).map(k=>KM.boxOf(L,L[k]));
+  if(bandLegend?.inside)reserved.push(bandLegend);
   if(map.scale!==false){
     const boxes=KM.scaleBarItems(L).map(s=>s.t==='line'?{x:Math.min(s.x1,s.x2),y:Math.min(s.y1,s.y2),w:Math.abs(s.x2-s.x1),h:Math.abs(s.y2-s.y1)}:LG.bboxOf({style:MST},s));
     if(boxes.length){ const x=Math.min(...boxes.map(b=>b.x)),y=Math.min(...boxes.map(b=>b.y)); reserved.push({x,y,w:Math.max(...boxes.map(b=>b.x+b.w))-x,h:Math.max(...boxes.map(b=>b.y+b.h))-y}); }
   }
   const hitsReserved=b=>reserved.some(r=>Math.min(b.x+b.w,r.x+r.w)-Math.max(b.x,r.x)>0.05&&Math.min(b.y+b.h,r.y+r.h)-Math.max(b.y,r.y)>0.05);
-  const labelCounts=new Map();
   const audit={sources:[],seaGaps:[],discarded:[],inlineGaps:[],unexpectedLandGaps:[],retainedShortMainland:[],degenerate:[]};
   let svg='';
-  const land=p=>KM.featuresAt(L,p[0],p[1]).length>0;
+  const land=(p,jeju=null)=>KM.featuresAt(L,p[0],p[1]).some(f=>jeju==null||(f.p.s==='50')===jeju);
   const boxOffsets=Array.from({length:11},(_,i)=>i/10-0.5);
   const label=v=>{
   if(!P.date)return fmt(v);
@@ -530,16 +771,20 @@ function isoLayout(P,map,L){
   return (d.getUTCMonth()+1)+'.'+d.getUTCDate();};
   for(const [contour,line] of model.lines.entries()){
     const page=line.coords.map(([lon,lat])=>KM.toPage(L,...stationXY(lat,lon)));
+    const inJeju=L.jbox?line.coords.map(([lon,lat])=>{const [x,y]=stationXY(lat,lon),j=L.jbox;return x>=j.ox&&x<=j.ox+j.w&&y>=j.oy&&y<=j.oy+j.h;}):null;
     const source={contour,value:line.value,points:[],land:[],disposition:[]},runs=[];
     for(let i=1;i<page.length;i++){
+      if(inJeju&&inJeju[i]!==inJeju[i-1]){if(runs.length)runs.at(-1).break=true;continue;}
       const a=page[i-1],b=page[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/0.15));
       for(let k=0;k<=n;k++){
         const p=[a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n],previous=source.points.at(-1);
         if(previous&&Math.hypot(previous[0]-p[0],previous[1]-p[1])<1e-9)continue;
-        const index=source.points.length,inside=land(p);
+        // A mainland contour can pass through the inset's page coordinates.
+        // Only a contour from Jeju's original extent belongs to that inset.
+        const index=source.points.length,inside=land(p,inJeju?inJeju[i]:null);
         source.points.push(p);source.land.push(inside);source.disposition.push('unknown');
         let run=runs.at(-1);
-        if(!run||run.inside!==inside){run={inside,indices:[]};runs.push(run);}
+        if(!run||run.break||run.inside!==inside){run={inside,indices:[]};runs.push(run);}
         run.indices.push(index);
       }
     }
@@ -565,7 +810,8 @@ function isoLayout(P,map,L){
         const mainland=points.some(p=>isoMainlandContains(L,p)),short=length<L.w*0.03;
         if(short&&!mainland){audit.discarded.push({...record,mainland:false});disposition='short-island';}
         else{
-          lines.push({value:line.value,points,contour});
+          const j=L.jbox?.rect,jeju=!!j&&points.every(p=>p[0]>=j.x&&p[0]<=j.x+j.w&&p[1]>=j.y&&p[1]<=j.y+j.h);
+          lines.push({value:line.value,points,contour,jeju,closed:closed&&runs.length===1});
           disposition='drawn';
           if(short)audit.retainedShortMainland.push({...record,mainland:true});
         }
@@ -574,92 +820,224 @@ function isoLayout(P,map,L){
     }
     audit.sources.push(source);
   }
+  /* ───── 글자 배치(8차 M2): 기출처럼 모든 값 단계에 글자 1개 이상 ─────
+     규칙: ① 그리는 모든 값 단계에 글자를 하나 이상 둔다 ② 한 선 조각에 최대 2개, 글자 중심끼리 6mm 이상 ③ 전체 상한은 값 단계 수×2
+           ④ 닫힌 고리는 고리 위에 선을 끊고 선 방향으로 돌려 쓰고, 둘레가 글자 폭의 3배보다 짧으면 고리 안 가운데에 가로로 쓴다
+     보간·선 계산(TPS·마칭 스퀘어)은 건드리지 않는다. 선 끊김은 글자 폭만큼 호 길이로 잘라, 기울어진 글자 상자와 선이 닿지 않게 한다. */
+  const cums=lines.map(l=>{const c=[0];for(let i=1;i<l.points.length;i++)c.push(c[i-1]+Math.hypot(l.points[i][0]-l.points[i-1][0],l.points[i][1]-l.points[i-1][1]));return c;});
+  const arcAt=(id,s)=>{
+    const ps=lines[id].points,c=cums[id];s=Math.max(0,Math.min(c.at(-1),s));
+    let lo=1,hi=ps.length-1;while(lo<hi){const m=(lo+hi)>>1;if(c[m]>=s)hi=m;else lo=m+1;}
+    const d=c[lo]-c[lo-1],t=d?(s-c[lo-1])/d:0;
+    return [ps[lo-1][0]+(ps[lo][0]-ps[lo-1][0])*t,ps[lo-1][1]+(ps[lo][1]-ps[lo-1][1])*t];
+  };
+  const rotCross=(cx,cy,w,h,ang,owner,mode)=>{
+    const r=ang*Math.PI/180,co=Math.cos(-r),si=Math.sin(-r),box={x:-w/2,y:-h/2,w,h};
+    for(const [id,line] of lines.entries()){
+      if(id===owner&&mode==='inline')continue;
+      const ps=line.points;
+      for(let i=1;i<ps.length;i++){
+        const a=[(ps[i-1][0]-cx)*co-(ps[i-1][1]-cy)*si,(ps[i-1][0]-cx)*si+(ps[i-1][1]-cy)*co];
+        const b=[(ps[i][0]-cx)*co-(ps[i][1]-cy)*si,(ps[i][0]-cx)*si+(ps[i][1]-cy)*co];
+        if(isoSegmentRange(a,b,box))return true;
+      }
+    }
+    return false;
+  };
+  const pip=(ps,x,y)=>{let ins=false;for(let i=0,j=ps.length-1;i<ps.length;j=i++){const a=ps[i],b=ps[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])ins=!ins;}return ins;};
+  const inlineCand=(id,s,w,h)=>{
+    const hw=w/2+0.6,len=cums[id].at(-1);
+    if(s-hw<0.3||s+hw>len-0.3)return null;
+    const p=arcAt(id,s),a=arcAt(id,s-hw),b=arcAt(id,s+hw);
+    let ang=Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI;if(ang>90)ang-=180;if(ang<-90)ang+=180;
+    const dx=b[0]-a[0],dy=b[1]-a[1],cl=Math.hypot(dx,dy)||1;let dev=0;
+    for(let k=0;k<=6;k++){const q=arcAt(id,s-hw+2*hw*k/6);dev=Math.max(dev,Math.abs((q[0]-a[0])*dy-(q[1]-a[1])*dx)/cl);}
+    if(dev>h*0.5)return null;   // 글자 폭 안에서 선이 너무 휘면 글자가 선에서 벗어난다
+    return {x:p[0],y:p[1],angle:ang,mode:'inline',arc:[s-hw,s+hw]};
+  };
+  const seaCand=(id,idx,w,h)=>{
+    const ps=lines[id].points,p=ps[idx],q=ps[idx===0?Math.min(5,ps.length-1):Math.max(0,ps.length-6)],dx=p[0]-q[0],dy=p[1]-q[1],len=Math.hypot(dx,dy)||1;
+    const dirs=[[dx/len,dy/len],[1,0],[-1,0],[0,1],[0,-1]];
+    for(const dist of [1.5,2.5,4,6])for(const [ux,uy] of dirs){
+      const z=[p[0]+ux*dist,p[1]+uy*dist];
+      const clear=boxOffsets.every(ox=>boxOffsets.every(oy=>!land([z[0]+ox*w,z[1]+oy*h])));
+      if(clear&&z[0]>w/2+0.5&&z[0]<L.w-w/2-0.5&&z[1]>h/2+0.5&&z[1]<L.h-h/2-0.5)return {x:z[0],y:z[1],angle:0,mode:'end'};
+    }
+    return null;
+  };
+  const centerCands=(id,w,h)=>{
+    const ps=lines[id].points;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+    for(const p of ps){x0=Math.min(x0,p[0]);y0=Math.min(y0,p[1]);x1=Math.max(x1,p[0]);y1=Math.max(y1,p[1]);}
+    const out=[];
+    for(let x=x0;x<=x1;x+=0.4)for(let y=y0;y<=y1;y+=0.4){
+      const cs=[[x-w/2,y-h/2],[x+w/2,y-h/2],[x+w/2,y+h/2],[x-w/2,y+h/2]];
+      if(!cs.every(c=>pip(ps,c[0],c[1])))continue;
+      let md=1e9;for(const p of ps){const ddx=Math.max(x-w/2-p[0],0,p[0]-(x+w/2)),ddy=Math.max(y-h/2-p[1],0,p[1]-(y+h/2));md=Math.min(md,Math.hypot(ddx,ddy));}
+      if(md>=0.2)out.push({x,y,angle:0,mode:'center',score:md});
+    }
+    return out.sort((a,b)=>b.score-a.score).slice(0,6);
+  };
+  const candsFor=(id,w,h)=>{
+    const line=lines[id],len=cums[id].at(-1),out=[];
+    if(line.closed&&len<w*3)out.push(...centerCands(id,w,h));
+    if(P.label!=='inline'&&!line.closed)for(const idx of [0,line.points.length-1]){const c=seaCand(id,idx,w,h);if(c)out.push(c);}
+    for(const f of [0.5,0.25,0.75,0.37,0.63,0.15,0.85,0.45,0.55,0.3,0.7,...Array.from({length:39},(_,i)=>(i+1)/40)]){const c=inlineCand(id,len*f,w,h);if(c)out.push(c);}
+    if(P.label==='inline'&&!line.closed)for(const idx of [0,line.points.length-1]){const c=seaCand(id,idx,w,h);if(c)out.push(c);}
+    if(line.closed)out.push(...centerCands(id,w,h));
+    return out;
+  };
+  const nearbyCands=(id,w,h)=>{
+    const ps=lines[id].points,out=[];
+    const anchors=[ps[0],ps.at(-1),...Array.from({length:9},(_,i)=>arcAt(id,cums[id].at(-1)*(i+1)/10))];
+    for(const p of anchors)for(const gap of [0.35,0.8,1.5,2.5])for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]){
+      const x=p[0]+dx*(w/2+gap),y=p[1]+dy*(h/2+gap);
+      out.push({x,y,angle:0,mode:'adjacent',anchor:p});
+    }
+    return out;
+  };
+  const arcsOf=new Map();
+  const valid=(id,c,w,h)=>{
+    const b={x:c.x-w/2,y:c.y-h/2,w,h},r=c.angle*Math.PI/180;
+    const ex=Math.abs(Math.cos(r))*w/2+Math.abs(Math.sin(r))*h/2,ey=Math.abs(Math.sin(r))*w/2+Math.abs(Math.cos(r))*h/2,bb={x:c.x-ex,y:c.y-ey,w:2*ex,h:2*ey};
+    for(const q of [b,bb])if(q.x<0.5||q.y<0.5||q.x+q.w>L.w-0.5||q.y+q.h>L.h-0.5||hitsReserved(q))return false;
+    if(L.jbox){const j=L.jbox.rect;for(const q of [b,bb])if((lines[id].jeju||ovl(q,j))&&!(q.x>j.x+0.2&&q.y>j.y+0.2&&q.x+q.w<j.x+j.w-0.2&&q.y+q.h<j.y+j.h-0.2))return false;}
+    if(taken.some(t=>Math.hypot(t.x-c.x,t.y-c.y)<6))return false;
+    if(labels.some(l=>Math.min(bb.x+bb.w,l.x+l.w)-Math.max(bb.x,l.x)>-0.3&&Math.min(bb.y+bb.h,l.y+l.h)-Math.max(bb.y,l.y)>-0.3))return false;
+    const mode=c.mode==='inline'?'inline':c.mode==='end'?'end':'strict';
+    if(isoLabelCrosses({x:b.x-0.03,y:b.y-0.03,w:b.w+0.06,h:b.h+0.06},id,mode,lines))return false;
+    if(c.mode==='inline'){
+      if(c.angle!==0&&rotCross(c.x,c.y,w,h,c.angle,id,'inline'))return false;
+      if((arcsOf.get(id)||[]).some(a=>c.arc[0]<a[1]+0.3&&a[0]<c.arc[1]+0.3))return false;
+    }
+    return true;
+  };
+  const levels=[...new Set(lines.map(l=>l.value))].sort((a,b)=>a-b),cap=Math.max(1,levels.length*2);
+  const order=lines.map((_,i)=>i).filter(i=>lines[i].points.length>=2).sort((a,b)=>cums[b].at(-1)-cums[a].at(-1));
+  const placeOn=(id,second,fallback=false)=>{
+    const text=label(lines[id].value),w=tw(text,labelPt,'serif')+1,h=labelPt*PT*1.25;
+    const cs=(fallback?nearbyCands(id,w,h):candsFor(id,w,h)).filter(c=>valid(id,c,w,h));
+    if(!cs.length)return false;
+    let c=cs[0];
+    if(second){const same=labels.filter(l=>lines[l.line].value===lines[id].value);
+      if(same.length)c=cs.map(x=>({x,d:Math.min(...same.map(l=>Math.hypot(l.x+l.w/2-x.x,l.y+l.h/2-x.y)))})).sort((a,b)=>b.d-a.d)[0].x;}
+    taken.push({x:c.x,y:c.y});
+    if(c.arc)arcsOf.set(id,[...(arcsOf.get(id)||[]),c.arc]);
+    labels.push({x:c.x-w/2,y:c.y-h/2,w,h,text,angle:c.angle,line:id,mode:c.mode});
+    return true;
+  };
+  const countOf=v=>labels.filter(l=>lines[l.line].value===v).length,perLine=id=>labels.filter(l=>l.line===id).length;
+  // Reserve space for the least flexible levels first; a short coastal stage
+  // must not lose its only position to the second label of a long contour.
+  const priority=levels.slice().sort((a,b)=>Math.max(...order.filter(i=>lines[i].value===a).map(i=>cums[i].at(-1)))-Math.max(...order.filter(i=>lines[i].value===b).map(i=>cums[i].at(-1))));
+  // Give the separate Jeju inset a value before mainland repetitions use the
+  // two-label budget. The original contour values and interpolation are kept.
+  for(const v of priority){const ids=order.filter(i=>lines[i].jeju&&lines[i].value===v);if(!ids.some(id=>placeOn(id,false)))ids.some(id=>placeOn(id,false,true));}
+  for(const v of priority){
+    if(countOf(v))continue;
+    const ids=order.filter(i=>lines[i].value===v);
+    if(!ids.some(id=>placeOn(id,false)))ids.some(id=>placeOn(id,false,true));
+  }
+  for(const id of order){                                                                                  // 2차: 남는 예산으로 값마다 두 번째
+    if(labels.length>=cap)break;
+    if(countOf(lines[id].value)>=2||perLine(id)>=2)continue;
+    placeOn(id,true);
+  }
+  audit.unlabeledLevels=levels.filter(v=>countOf(v)===0);
   for(const [lineId,line] of lines.entries()){
-  const ps=line.points;
-  let cut=-1;
-  const text=label(line.value),w=textW(text,7)+1,h=7*PT*1.25;
-    const length=ps.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p[0]-ps[i][0],p[1]-ps[i][1]),0);
-    const count=labelCounts.get(line.value)||0;
-    const eligible=length>=L.w*0.1&&labels.length<Math.min(20,Math.floor(model.lines.length*1.5))&&(count===0||count===1&&length>=L.w*0.6);
-    const candidates=!eligible?[]:P.label==='inline'?[Math.floor(ps.length/2)]:[0,ps.length-1,Math.floor(ps.length/2)];
-    for(const idx of candidates){
-  const p=ps[idx];
-  let x=p[0],y=p[1];
-      if(P.label!=='inline'&&(idx===0||idx===ps.length-1)){
-        const q=ps[idx===0?Math.min(5,ps.length-1):Math.max(0,ps.length-6)],dx=p[0]-q[0],dy=p[1]-q[1],len=Math.hypot(dx,dy)||1;
-        const dirs=[[dx/len,dy/len],[1,0],[-1,0],[0,1],[0,-1]];
-  let sea=null;
-        for(const dist of [1.5,2.5,4,6]){
-  for(const [ux,uy] of dirs){
-  const z=[p[0]+ux*dist,p[1]+uy*dist];
-  const clear=boxOffsets.every(dx=>boxOffsets.every(dy=>!land([z[0]+dx*w,z[1]+dy*h])));
-  if(clear&&z[0]>w/2+0.5&&z[0]<L.w-w/2-0.5&&z[1]>h/2+0.5&&z[1]<L.h-h/2-0.5){sea=z;break;}}if(sea)break;}
-        if(!sea)continue;[x,y]=sea;
-      }
-      const b={x:x-w/2,y:y-h/2,w,h};
-  if(b.x<0.5||b.y<0.5||b.x+w>L.w-0.5||b.y+h>L.h-0.5||hitsReserved(b)||taken.some(t=>Math.hypot(t.x-x,t.y-y)<6)||isoLabelCrosses(b,lineId,P.label==='inline'?'inline':'end',lines))continue;
-      const near=ps[Math.min(ps.length-1,idx+3)]||p,prev=ps[Math.max(0,idx-3)];
-  let angle=P.label==='inline'?Math.atan2(near[1]-prev[1],near[0]-prev[0])*180/Math.PI:0;
-  if(angle>90)angle-=180;
-  if(angle< -90)angle+=180;
-      taken.push({x,y});
-      labelCounts.set(line.value,count+1);
-  labels.push({...b,text,angle,line:lineId,mode:P.label==='inline'?'inline':'end'});cut=idx;break;}
-    let d='',last=null;
-    const labelBox=cut>=0?labels.at(-1):null;
-    const gapBox=labelBox?{x:labelBox.x-0.2,y:labelBox.y-0.2,w:labelBox.w+0.4,h:labelBox.h+0.4}:null;
-    const append=(a,b)=>{
-      if(!last||Math.hypot(last[0]-a[0],last[1]-a[1])>1e-8)d+='M'+f2(a[0])+' '+f2(a[1]);
-      d+='L'+f2(b[0])+' '+f2(b[1]);last=b;
+    const ps=line.points,cum=cums[lineId],len=cum.at(-1);
+    const gaps=(arcsOf.get(lineId)||[]).map(g=>[Math.max(0,g[0]),Math.min(len,g[1])]);
+    // Cut the full label footprint as well as its tangential arc, including
+    // steep labels whose horizontal bounds extend beyond that arc.
+    for(const l of labels.filter(l=>l.line===lineId&&l.mode==='inline')){
+      const r=l.angle*Math.PI/180,ex=Math.abs(Math.cos(r))*l.w/2+Math.abs(Math.sin(r))*l.h/2,ey=Math.abs(Math.sin(r))*l.w/2+Math.abs(Math.cos(r))*l.h/2;
+      const cx=l.x+l.w/2,cy=l.y+l.h/2;
+      const rects=[{x:l.x-0.2,y:l.y-0.2,w:l.w+0.4,h:l.h+0.4},{x:cx-ex-0.2,y:cy-ey-0.2,w:ex*2+0.4,h:ey*2+0.4}];
+      for(let j=1;j<ps.length;j++)for(const box of rects){const rg=isoSegmentRange(ps[j-1],ps[j],box);if(rg)gaps.push([cum[j-1]+(cum[j]-cum[j-1])*rg[0],cum[j-1]+(cum[j]-cum[j-1])*rg[1]]);}
+    }
+    gaps.sort((a,b)=>a[0]-b[0]);
+    for(let j=1;j<gaps.length;){if(gaps[j][0]<=gaps[j-1][1]+1e-8){gaps[j-1][1]=Math.max(gaps[j-1][1],gaps[j][1]);gaps.splice(j,1);}else j++;}
+    let d='';
+    const emit=(s0,s1)=>{
+      if(s1-s0<1e-6)return;
+      const pts=[arcAt(lineId,s0)];
+      for(let i=0;i<ps.length;i++)if(cum[i]>s0+1e-9&&cum[i]<s1-1e-9)pts.push(ps[i]);
+      pts.push(arcAt(lineId,s1));
+      d+='M'+pts.map(p=>f2(p[0])+' '+f2(p[1])).join('L');
     };
-    for(let i=1;i<ps.length;i++){
-      const a=ps[i-1],b=ps[i],range=gapBox?isoSegmentRange(a,b,gapBox):null;
-      if(!range){append(a,b);continue;}
-      const at=t=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
-      if(range[1]>range[0]){
-        const start=at(range[0]),end=at(range[1]),previous=audit.inlineGaps.at(-1);
-        if(previous&&previous.line===lineId&&Math.hypot(previous.points.at(-1)[0]-start[0],previous.points.at(-1)[1]-start[1])<1e-8)previous.points.push(end);
-        else audit.inlineGaps.push({contour:line.contour,value:line.value,line:lineId,points:[start,end],mode:labelBox.mode});
-      }
-      if(range[0]>0)append(a,at(range[0]));
-      last=null;
-      if(range[1]<1)append(at(range[1]),b);
+    if(!gaps.length){d='M'+ps.map(p=>f2(p[0])+' '+f2(p[1])).join('L');}
+    else{
+      let s=0;
+      for(const g of gaps){emit(s,Math.max(s,g[0]));s=Math.max(s,g[1]);const points=[arcAt(lineId,g[0]),...ps.filter((_,j)=>cum[j]>g[0]&&cum[j]<g[1]),arcAt(lineId,g[1])];audit.inlineGaps.push({contour:line.contour,value:line.value,line:lineId,points,mode:'inline'});}
+      emit(s,len);
     }
     svg+=`<path d="${d}" fill="none" stroke="#000" stroke-width="0.15"/>`;
   }
-  for(const l of labels)svg+=`<text x="${f2(l.x+l.w/2)}" y="${f2(l.y+l.h/2)}" text-anchor="middle" dominant-baseline="central" font-family="serif" font-size="${7*PT}" transform="rotate(${f2(l.angle)} ${f2(l.x+l.w/2)} ${f2(l.y+l.h/2)})">${l.text}</text>`;
-  return {fill:{},legend:null,warn:model.warn,iso:{svg,lines,labels,model,audit}};
+  for(const l of labels)svg+=`<text x="${f2(l.x+l.w/2)}" y="${f2(l.y+l.h/2)}" text-anchor="middle" dominant-baseline="central" font-family="serif" font-size="${labelPt*PT}" transform="rotate(${f2(l.angle)} ${f2(l.x+l.w/2)} ${f2(l.y+l.h/2)})">${l.text}</text>`;
+  const warn=model.warn.slice();
+  if(bands&&bands.colors.length>=6)warn.push('띠가 많아 회색 구별이 어려워요. 간격을 넓혀 보세요.');
+  const visible=!bands||P.isoEdges===true;
+  return {fill:{},legend:null,warn,iso:{svg:visible?svg:'',lines,labels:visible?labels:[],model,audit,bands,bandLegend}};
 }
 
 /* ───────── 바탕 지도(패널 나란히) ───────── */
-const GAP=4, TITLE_H=6.2;
-function base(doc){
+const GAP=4, TITLE_H=8.5;
+let DISPLAY_SCALE=1;
+function base(doc,bubbleBottom=14){
+  DISPLAY_SCALE=Math.max(20,+doc.map?.width||65)/65; LEG_PT=12*DISPLAY_SCALE;
   MST=Object.assign({serif:'hysm',gothic:'hyjg',latin:'times',size:10,lw:0.15},doc.style||{});
   const panels=(doc.panels&&doc.panels.length?doc.panels:[{}]).slice(0,3);
   const out=[]; const warn=[]; let x=0, H=0; const parts=[];
   for(let i=0;i<panels.length;i++){
-    const P=panels[i]; const map=Object.assign(KM.normalizeMap(doc.map),{shade:{}});
+    const P=panels[i]; const map=Object.assign(KM.normalizeMap(doc.map),{shade:{},statStyle:true});
+    if(!Object.prototype.hasOwnProperty.call(doc.map||{},'scale'))map.scale=!['ordinal','bars','pie','bubble'].includes(P.mode);
+    if(P.mode==='flow'){map.level='sido';map.statBottom=14*DISPLAY_SCALE;map.scalePos='bl';if(!P.flowWidth)map.frame=true;}
+    if(P.mode==='dots')map.scalePos='bl';
+    const kice=doc.legendPos!=='right';
+    if(kice){
+      if(['ordinal','bars'].includes(P.mode))Object.assign(map,{frame:true,jejuInset:'bl',statMinAspect:1.5,scalePos:'tl'});
+      if(P.mode==='interval')Object.assign(map,{frame:true,statBottom:30*DISPLAY_SCALE,scalePos:'tl',statCombineIslands:true});
+      if(P.mode==='pie')map.statBottom=26*DISPLAY_SCALE;
+      if(P.mode==='bubble')map.statBottom=bubbleBottom*DISPLAY_SCALE;
+      if(P.mode==='bubble'){map.scalePos='tl';map.frame=true;}
+      if(P.mode==='cond')map.scalePos='tl';
+    }
     if(P.mode==='iso'){
       map.frame=true;
-      if(P.isoBounds!==true)Object.assign(map,{level:'sido',sidoLines:false,nkdo:false,han:false,rivers:[],roads:[]});
+      if(P.isoFill)map.statTop=12*DISPLAY_SCALE;
+      if(kice&&!P.isoFill)Object.assign(map,{jejuInset:'br',statMinAspect:1.38,statJejuLabels:true});
+      if(P.isoBounds!==true&&!(P.isoFill&&P.isoBounds!==false))Object.assign(map,{level:'sido',sidoLines:false,nkdo:false,han:false,rivers:[],roads:[]});
       else delete map.sidoLines;
     }
-    const L=KM.layout(map); if(!L){ warn.push('지도 범위를 고르세요.'); return null; }
-    const units=unitsOf(map,L); const C=P.mode==='iso'?isoLayout(P,map,L):isSym(P.mode)?symbolLayout(P,map,L,units):classify(P,units); C.warn=mergedWarn(entry(P.key),units,P.vals).concat(C.warn); warn.push(...C.warn.map(w=>panels.length>1?`${PANEL_KO[i]} ${w}`:w));
+    let L=KM.layout(map); if(!L){ warn.push('지도 범위를 고르세요.'); return null; }
+    const scaleBefore=map.scale!==false?scaleLandHits(L,KM.scaleBarItems(L,map.scalePos)):[];
+    if(scaleBefore.length)map.scalePos='below';
+    const units=unitsOf(map,L); let C=P.mode==='flow'?flowLayout(P,map,L,units):P.mode==='dots'?dotsLayout(P,map,L,units):P.mode==='iso'?isoLayout(P,map,L):isSym(P.mode)?symbolLayout(P,map,L,units):classify(P,units);
+    if(P.mode==='dots'){
+      if(map.scale!==false){
+        const boxes=KM.scaleBarItems(L,'bl').map(it=>it.t==='line'?{x:Math.min(it.x1,it.x2),y:Math.min(it.y1,it.y2),w:Math.abs(it.x2-it.x1),h:Math.abs(it.y2-it.y1)}:LG.bboxOf({style:MST},LG.makeItem(it.t,it)));
+        const hits=C.sym?.dotPoints.some(d=>boxes.some(b=>Math.hypot(Math.max(b.x-d.x,0,d.x-b.x-b.w),Math.max(b.y-d.y,0,d.y-b.y-b.h))<d.r+0.2));
+        if(hits){map.scalePos='below';C.warn.push('축척이 점을 가리지 않도록 지도 아래로 옮겼어요.');}
+      }
+    }
+    C.warn=mergedWarn(entry(P.key),units,P.vals).concat(C.warn); warn.push(...C.warn.map(w=>panels.length>1?`${PANEL_KO[i]} ${w}`:w));
     map.shade=Object.assign({},C.fill,P.extraShade||{});
     const r=KM.render(map); if(!r) return null;
-    const E=(C.sym&&C.sym.ext)||{l:0,r:0,b:0}; const y=(panels.length>1||P.title?TITLE_H:0)+(E.t||0);
+    const E=(C.sym&&C.sym.ext)||{l:0,r:0,b:0}; const y=(panels.length>1||P.title?TITLE_H*DISPLAY_SCALE:0)+(E.t||0)+(C.iso?.bands&&!C.iso.bandLegend?.inside?11:0);
     const mx=x+E.l;    /* 지도 왼쪽 위: 기호 여백(왼쪽 원그래프)만큼 오른쪽으로 */
-    parts.push({i,x:mx,y,w:r.w,h:r.h,L:r.L,map,C,svg:r.svg,ox:x,ow:E.l+r.w+E.r});
+    parts.push({i,scaleBefore,x:mx,y,w:r.w,h:r.h,L:r.L,map,C,svg:r.svg,ox:x,ow:E.l+r.w+E.r});
     x+=E.l+r.w+E.r+GAP; H=Math.max(H,y+r.h+Math.max(0,E.b));
   }
   const W=x-GAP;
   let svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${f2(W)}mm" height="${f2(H)}mm" viewBox="0 0 ${f2(W)} ${f2(H)}">`;
   /* 패널마다 무늬 id가 겹치지 않게 바꾼다 */
-  for(const p of parts) svg+=p.svg.replace(/kmHatch/g,'kmHatch'+p.i).replace(/kmDots/g,'kmDots'+p.i).replace(/kmSkClip/g,'kmSkClip'+p.i).replace(/kmLandR?/g,m=>m+p.i)
+  for(const p of parts){
+    let mapSVG=p.svg;
+    if(p.C.iso?.bands){const land=mapSVG.match(/<path d="([^"]*)" fill="#fff" stroke="none"[^>]*\/?\s*>/);if(land)mapSVG=mapSVG.replace(land[0],land[0]+`<defs><clipPath id="isoFill${p.i}"><path d="${land[1]}"/></clipPath></defs><g clip-path="url(#isoFill${p.i})">${p.C.iso.bands.svg}</g>`);}
+    svg+=mapSVG.replace(/kmHatch/g,'kmHatch'+p.i).replace(/kmDots/g,'kmDots'+p.i).replace(/kmSkClip/g,'kmSkClip'+p.i).replace(/kmLandR?/g,m=>m+p.i)
     .replace(/^<svg /,`<svg x="${f2(p.x)}" y="${f2(p.y)}" `).replace(/ width="[\d.]+mm" height="[\d.]+mm"/,` width="${f2(p.w)}" height="${f2(p.h)}"`);
+  }
   /* 기호(원그래프·비례 원·막대)는 지도 위에 따로 그린다(지도 기준 좌표 → 쪽 좌표) */
-  for(const p of parts) if(p.C.sym&&p.C.sym.svg){ svg+=`<g transform="translate(${f2(p.x)} ${f2(p.y)})">${p.C.sym.svg}</g>`;
+  for(const p of parts) if(p.C.sym&&p.C.sym.svg){ svg+=`<g transform="translate(${f2(p.x)} ${f2(p.y)})">${p.C.sym.svg.replace(/ksDots/g,'ksDots'+p.i).replace(/ksHatch/g,'ksHatch'+p.i)}</g>`;
     p.C.sym.labels=p.C.sym.labels.map(l=>Object.assign({},l,{x:l.x+p.x,y:l.y+p.y})); p.C.sym.boxes=p.C.sym.boxes.map(b=>({x:b.x+p.x,y:b.y+p.y,w:b.w,h:b.h})); }
   for(const p of parts) if(p.C.iso){ const land=p.svg.match(/<path d="([^"]*)" fill="#fff" stroke="none"/);if(land)svg+=`<defs><clipPath id="isoLand${p.i}"><path d="${land[1]}"/></clipPath></defs><g transform="translate(${f2(p.x)} ${f2(p.y)})"><g clip-path="url(#isoLand${p.i})">${p.C.iso.svg.replace(/<text[\s\S]*?<\/text>/g,'')}</g>${(p.C.iso.svg.match(/<text[\s\S]*?<\/text>/g)||[]).join('')}</g>`; }
   svg+='</svg>';
@@ -677,18 +1055,46 @@ function landIn(part,r){ const L=part.L; const q={x:r.x-part.x,y:r.y-part.y,w:r.
 const ovl=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;
 
 /* ───────── 범례 항목 ───────── */
-const LEG_PT=9;
+let LEG_PT=12;
+function swatchItems(fill,x,y,w,h){
+  const pattern=['dots','hatch'].includes(fill),out=[{t:'rect',x,y,w,h,fill:pattern?'#ffffff':fill,stroke:'solid',lw:0.12,km:'kstat'}];
+  if(fill==='dots')for(let xx=0.45;xx<w;xx+=0.9)for(let yy=0.45;yy<h;yy+=0.9)out.push({t:'dot',x:x+xx,y:y+yy,r:0.1,km:'kstat'});
+  if(fill==='hatch')for(let c=0.5;c<w+h;c+=0.8){const x0=Math.max(0,c-h),y0=Math.min(h,c),x1=Math.min(w,c),y1=Math.max(0,c-w);out.push({t:'line',x1:x+x0,y1:y+y0,x2:x+x1,y2:y+y1,lw:0.12,dash:'solid',km:'kstat'});}
+  return out;
+}
 function legendSize(lg){
-  const fs=LEG_PT*PT, row=fs*1.55, sw=fs*1.9, sh=fs*1.05, pad=1.2;
+  const pt=lg.kind==='flow'?65*DISPLAY_SCALE*0.042/PT:LEG_PT;
+  const fs=pt*PT, row=fs*1.55, sw=fs*1.9, sh=fs*1.05, pad=1.2;
+  if(lg.kind==='flow'){const sample=lg.rows.some(r=>typeof r.dash==='string')?8.8*DISPLAY_SCALE:sw;return {w:pad*2+sample+1.5+Math.max(...lg.rows.map(r=>tw(r.label,pt)),lg.title?tw(lg.title,pt)-sample:0),h:pad*2+row*(lg.rows.length+(lg.title?1:0)),fs,row,sw:sample,pad,pt};}
+  if(lg.kind==='bubbleTypes'){const pt=9.5*DISPLAY_SCALE,fs=pt*PT,row=fs*1.55,d=fs*0.9,lines=lg.rows.map(r=>{const t=String(r.label);return t.length>4?[t.slice(0,Math.ceil(t.length/2)),t.slice(Math.ceil(t.length/2))]:[t];});return {w:pad*2+d+1.2+Math.max(...lines.flat().map(t=>tw(t,pt))),h:pad*2+lines.reduce((n,r)=>n+r.length,0)*row,fs,row,pad,d,pt,lines};}
   if(lg.kind==='ordinal'){ const n=lg.tones.length; const lab=tw('높음',LEG_PT); return {w:pad*2+sw+1.2+lab, h:pad*2+n*sh, fs,sw,sh,row,pad}; }
-  if(lg.kind==='bubble'){ const R0=lg.rads[0]; const vw=Math.max(...lg.vals.map(v=>tw(fmt(v),LEG_PT))); const t=tw(lg.title,LEG_PT);
-    return {w:Math.max(pad*2+2*R0+1.6+vw,pad*2+t), h:pad*2+row+Math.max(2*R0,lg.vals.length*fs*1.12)+0.6, fs,sw,sh,row,pad,R0,vw}; }
+  if(lg.kind==='bubble'){ const R0=lg.rads[0]; const vw=Math.max(...lg.vals.map(v=>tw(fmt(v/(lg.divisor||1)),LEG_PT))); const t=tw(lg.title,LEG_PT);
+    const titlePt=Math.min(LEG_PT,LEG_PT*(pad*2+2*R0+1.6+vw)/(pad*2+t));
+    return {w:pad*2+2*R0+1.6+vw, h:pad*2+row+Math.max(2*R0,lg.vals.length*fs*1.12)+0.6, fs,sw,sh,row,pad,R0,vw,titlePt}; }
   const tw0=Math.max(...lg.rows.map(r=>tw(r.label,LEG_PT)), lg.title?tw(lg.title,LEG_PT)-sw-1.2:0);
   return {w:pad*2+sw+1.2+tw0, h:pad*2+(lg.title?row:0)+lg.rows.length*row-(row-sh)*0.4, fs,sw,sh,row,pad};
 }
 function legendItems(lg,x,y){
   const z=legendSize(lg); const it=[];
   it.push({t:'rect',x,y,w:z.w,h:z.h,fill:'white',stroke:'solid',lw:0.15,km:'kstat'});
+  if(lg.kind==='flow'){
+    let yy=y+z.pad;if(lg.title){it.push({t:'text',x:x+z.pad,y:yy,text:lg.title,size:z.pt,fam:'gothic',align:'left',box:'none',km:'kstat'});yy+=z.row;}
+    for(const r of lg.rows){
+      const mid=yy+z.fs/2,sx=x+z.pad,ex=sx+z.sw;
+      if(r.fill){it.push(...swatchItems(r.fill,sx,yy,z.sw,z.fs),{t:'text',x:ex+1.5,y:yy,text:r.label,size:z.pt,fam:'gothic',align:'left',box:'none',km:'kstat'});yy+=z.row;continue;}
+      let tail=sx;
+      if(r.dash){
+        // The general arrow renderer enlarges dashes with stroke width. A short
+        // legend needs the route's physical dash lengths and two full cycles.
+        tail=ex-1.5*DISPLAY_SCALE;
+        const pattern=r.dash.split(' ').map(v=>+v*DISPLAY_SCALE);
+        for(let xx=sx,j=0;xx<tail;j++){const end=Math.min(tail,xx+pattern[j%pattern.length]);if(j%2===0)it.push({t:'line',x1:xx,y1:mid,x2:end,y2:mid,lw:0.3*DISPLAY_SCALE,dash:'solid',km:'kstat'});xx=end;}
+      }
+      it.push({t:'arrow',x1:tail,y1:mid,x2:ex,y2:mid,lw:r.width||0.3*DISPLAY_SCALE,ksColor:r.width?'#4c4c4c':null,ksHead:1.6*DISPLAY_SCALE,dash:'solid',head:'end',bend:0,km:'kstat'},{t:'text',x:ex+1.5,y:yy,text:r.label,size:z.pt,fam:'gothic',align:'left',box:'none',km:'kstat'});yy+=z.row;
+    }return it;
+  }
+  if(lg.kind==='dot'){it.push({t:'dot',x:x+z.pad+z.sw/2,y:y+z.pad+z.sh/2,r:0.595,km:'kstat'},{t:'text',x:x+z.pad+z.sw+1.2,y:y+z.pad+z.sh/2-z.fs/2,text:lg.rows[0].label,size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});return it;}
+  if(lg.kind==='bubbleTypes'){let yy=y+z.pad;lg.rows.forEach((r,i)=>{it.push({t:'ell',cx:x+z.pad+z.d/2,cy:yy+z.fs/2,rx:z.d/2,ry:z.d/2,fill:r.fill,dash:'solid',lw:0.15,km:'kstat'});for(const text of z.lines[i]){it.push({t:'text',x:x+z.pad+z.d+1.2,y:yy,text,size:z.pt,fam:'serif',align:'left',box:'none',km:'kstat'});yy+=z.row;}});return it;}
   if(lg.kind==='ordinal'){
     const x0=x+z.pad, y0=y+z.pad;
     lg.tones.forEach((f,i)=>it.push({t:'rect',x:x0,y:y0+i*z.sh,w:z.sw,h:z.sh,fill:f,stroke:'solid',lw:0.12,km:'kstat'}));
@@ -699,18 +1105,18 @@ function legendItems(lg,x,y){
     return it;
   }
   if(lg.kind==='bubble'){
-    it.push({t:'text',x:x+z.pad,y:y+z.pad,text:lg.title,size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});
+    it.push({t:'text',x:x+z.pad,y:y+z.pad,text:lg.title,size:z.titlePt||LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});
     const cx=x+z.pad+z.R0, base=y+z.pad+z.row+2*z.R0+0.2, xe=cx+z.R0+1.2;
     let ty=-1e9;   /* 값 글자는 위에서부터, 서로 겹치지 않게 아래로 민다 */
     lg.rads.forEach((r,i)=>{ const cy=base-r; it.push({t:'ell',cx,cy,rx:r,ry:r,dash:'solid',lw:0.15,fill:i===0?'white':'none',km:'kstat'});
-      ty=Math.max(base-2*r-z.fs/2,ty+z.fs*1.12); const ly=ty+z.fs/2;
+      ty=base-2*r-z.fs/2; const ly=base-2*r;
       it.push({t:'line',x1:cx,y1:base-2*r,x2:xe,y2:ly,lw:0.1,dash:'dash',km:'kstat'});
-      it.push({t:'text',x:xe+0.4,y:ty,text:fmt(lg.vals[i]),size:LEG_PT,fam:'serif',align:'left',box:'none',km:'kstat'}); });
+      it.push({t:'text',x:xe+0.4,y:ty,text:fmt(lg.vals[i]/(lg.divisor||1)),size:LEG_PT,fam:'serif',align:'left',box:'none',km:'kstat'}); });
     return it;
   }
   let yy=y+z.pad;
   if(lg.title){ it.push({t:'text',x:x+z.pad,y:yy,text:lg.title,size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'}); yy+=z.row; }
-  for(const r of lg.rows){ it.push({t:'rect',x:x+z.pad,y:yy,w:z.sw,h:z.sh,fill:r.fill,stroke:'solid',lw:0.12,km:'kstat'});
+  for(const r of lg.rows){ it.push(...swatchItems(r.fill,x+z.pad,yy,z.sw,z.sh));
     it.push({t:'text',x:x+z.pad+z.sw+1.2,y:yy+z.sh/2-z.fs/2,text:r.label,size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'}); yy+=z.row; }
   return it;
 }
@@ -720,17 +1126,25 @@ const VER_NOTE={a:'* 지도는 2026년 행정 구역 개편 이전을 나타냄.
 function autoItems(doc,B){
   if(!B) return {items:[],w:0,h:0};
   MST=Object.assign({serif:'hysm',gothic:'hyjg',latin:'times',size:10,lw:0.15},doc.style||{});
-  const items=[]; const occ=[]; const many=B.parts.length>1;
-  const T_PT=10;
+  const items=[]; const occ=[],scaleBoxes=[],legendBoxes=[]; const many=B.parts.length>1;
+  const scale=Math.max(20,+doc.map?.width||65)/65, T_PT=14.25*scale;
+  LEG_PT=12*scale;
   /* 제목 (가)(나)(다) */
   for(const p of B.parts){ const P=doc.panels&&doc.panels[p.i]||{}; const t=P.title!=null?P.title:(many?PANEL_KO[p.i]:'');
     if(t){ items.push({t:'text',x:p.x+p.w/2,y:0.3,text:t,size:T_PT,fam:'serif',align:'center',box:'none',km:'kstat'}); } }
   let sbBot=0;
   /* 축척(패널마다) */
-  for(const p of B.parts){ if(p.map.scale===false) continue; const sb=KM.scaleBarItems(p.L);
+  const sharedScale=doc.legendPos!=='right'&&B.parts.length>1&&B.parts.every(p=>doc.panels[p.i].mode==='topbottom');
+  for(const p of B.parts){ if(p.map.scale===false||sharedScale&&p.i>0) continue; const sb=KM.scaleBarItems(p.L,sharedScale?'below':p.map.scalePos);
+    if(doc.panels[p.i].mode==='dots'){const left=Math.min(...sb.map(s=>s.t==='line'?Math.min(s.x1,s.x2):LG.bboxOf(doc,LG.makeItem(s.t,s)).x));if(left<0.3)for(const s of sb){if(s.t==='line'){s.x1+=0.3-left;s.x2+=0.3-left;}else s.x+=0.3-left;}}
+    const dx=sharedScale?(B.w/2-(Math.min(...sb.map(s=>s.t==='line'?Math.min(s.x1,s.x2):s.x))+Math.max(...sb.map(s=>s.t==='line'?Math.max(s.x1,s.x2):s.x)))/2)-p.x:0;
+    if(dx)for(const s of sb){if(s.t==='line'){s.x1+=dx;s.x2+=dx;}else s.x+=dx;}
     for(const s of sb){ const o=Object.assign({},s,{km:'kstat'}); if(o.t==='line'){ o.x1+=p.x; o.x2+=p.x; o.y1+=p.y; o.y2+=p.y; } else { o.x+=p.x; o.y+=p.y; } items.push(o); }
     const xs=sb.flatMap(s=>s.t==='line'?[s.x1,s.x2]:[s.x,s.x+2.5]), ys=sb.flatMap(s=>s.t==='line'?[s.y1,s.y2]:[s.y,s.y+3]);
     occ.push({x:p.x+Math.min(...xs)-0.5,y:p.y+Math.min(...ys)-0.5,w:Math.max(...xs)-Math.min(...xs)+1,h:Math.max(...ys)-Math.min(...ys)+1}); sbBot=Math.max(sbBot,p.y+Math.max(...ys)+0.6);
+    const bs=sb.map(s=>s.t==='line'?{x:Math.min(s.x1,s.x2),y:Math.min(s.y1,s.y2),w:Math.abs(s.x2-s.x1),h:Math.abs(s.y2-s.y1)}:LG.bboxOf(doc,LG.makeItem(s.t,s)));
+    const x=Math.min(...bs.map(b=>b.x)),y=Math.min(...bs.map(b=>b.y));scaleBoxes.push({x:x+p.x,y:y+p.y,w:Math.max(...bs.map(b=>b.x+b.w))-x,h:Math.max(...bs.map(b=>b.y+b.h))-y,landHits:scaleLandHits(p.L,sb,doc).map(q=>[q[0]+p.x,q[1]+p.y])});
+    occ.push(scaleBoxes.at(-1));
     if(p.L.ubox) occ.push(Object.assign({},KM.boxOf(p.L,p.L.ubox),{x:KM.boxOf(p.L,p.L.ubox).x+p.x,y:KM.boxOf(p.L,p.L.ubox).y+p.y}));
     if(p.L.dbox){ const b=KM.boxOf(p.L,p.L.dbox); occ.push({x:b.x+p.x,y:b.y+p.y,w:b.w,h:b.h}); } }
   /* 기호 글자(조각 비율·합계)와 기호 자리 */
@@ -738,7 +1152,15 @@ function autoItems(doc,B){
   /* 범례: 모든 패널의 범례 꼴이 같으면 하나, 다르면 패널마다 */
   const lgs=B.parts.map(p=>p.C.legend);
   const same=lgs.every(l=>l&&lgs[0]&&l.sig===lgs[0].sig);
-  let W=B.w, H=Math.max(B.h,sbBot);   /* 축척이 지도 아래로 나간 경우까지 포함 */
+  let W=Math.max(B.w,...scaleBoxes.map(b=>b.x+b.w)), H=Math.max(B.h,sbBot);   /* 축척의 실제 글자 상자까지 포함 */
+  for(const p of B.parts)if(p.C.iso?.bands){
+    const b=p.C.iso.bands,m=p.C.iso.bandLegend,pt=m.pt,cell=m.cell,u=m.unit;
+    const width=cell*b.colors.length,x=p.x+m.x,y=p.y+(m.inside?m.y:-10);
+    b.colors.forEach((fill,i)=>items.push({t:'rect',x:x+i*cell,y,w:cell,h:2.5,fill,stroke:'solid',lw:0.12,km:'kstat'}));
+    b.levels.forEach((v,i)=>items.push({t:'text',x:x+(i+1)*cell,y:y+3.2,text:fmt(v),size:pt,fam:'serif',align:'center',box:'none',km:'kstat'}));
+    if(u)items.push({t:'text',x:x+width+0.6,y:y+3.2,text:u,size:pt,fam:'serif',align:'left',box:'none',km:'kstat'});
+    legendBoxes.push({x,y,w:m.w,h:m.h,inside:m.inside,land:m.land});W=Math.max(W,x+m.w);
+  }
   let legendY=0.8;
   const putSide=lg=>{
     const z=legendSize(lg), x=B.w+2;
@@ -747,10 +1169,45 @@ function autoItems(doc,B){
     H=Math.max(H,legendY+z.h);
     legendY+=z.h+2;
   };
-  if(same&&lgs[0]) putSide(lgs[0]);
-  else for(const lg of lgs) if(lg) putSide(lg);
+  const putInside=(lg,p,left=false)=>{
+    const z=legendSize(lg);let x=left?p.x+1:p.x+p.w-z.w-1,y=p.y+p.h-z.h-1;
+    if(lg.kind==='flow'){let found=null;for(let yy=y;yy>=p.y+p.h*0.45&&!found;yy-=scale)for(let xx=x;xx>=p.x+p.w*0.5;xx-=scale){const q={x:xx,y:yy,w:z.w,h:z.h};if(!landRectHit(p.L,{...q,x:xx-p.x,y:yy-p.y})&&!occ.some(o=>ovl(o,q))&&!(p.C.sym?.flowRoutes||[]).some(r=>r.points.slice(1).some((b,i)=>isoSegmentRange(r.points[i],b,{...q,x:xx-p.x,y:yy-p.y})))){found=q;break;}}if(!found){putSide(lg);return;}x=found.x;y=found.y;}
+    const box={x,y,w:z.w,h:z.h};
+    if(z.w>p.w-2||landIn(p,box)>0.005||occ.some(o=>ovl(o,box))){putSide(lg);return;}
+    items.push(...legendItems(lg,x,y));legendBoxes.push({...box,inside:true,land:landIn(p,box)});occ.push(box);
+  };
+  const putBubblePair=(lg,p)=>{
+    const types={kind:'bubbleTypes',rows:lg.kinds},a=legendSize(types),b=legendSize(lg);
+    const symbolBoxes=B.parts.flatMap(p=>p.C.sym?.boxes||[]),other=occ.filter(o=>!symbolBoxes.includes(o));
+    const clear=q=>q.x>=p.x+0.3&&q.x+q.w<=p.x+p.w-0.3&&q.y>=p.y+0.3&&q.y+q.h<=p.y+p.h-0.3&&!landRectHit(p.L,{x:q.x-p.x-0.15,y:q.y-p.y-0.15,w:q.w+0.3,h:q.h+0.3})&&!other.some(o=>ovl(o,q))&&!symbolBoxes.some(o=>Math.hypot(Math.max(q.x-(o.x+o.w/2),0,o.x+o.w/2-q.x-q.w),Math.max(q.y-(o.y+o.h/2),0,o.y+o.h/2-q.y-q.h))<o.w/2+0.15);
+    const jj=largestUnitCenter(p.L,{code:'50'}),target=jj?p.y+jj[1]-3*scale:p.y+p.h-a.h-1;
+    const candidates=[a,b].map((z,i)=>{
+      const choices=[],targetX=i?p.x+p.w-z.w-1:p.x+1;
+      for(let yy=p.y+p.h-z.h-0.5;yy>=p.y+0.5;yy-=scale)for(let xx=p.x+0.5;xx<=p.x+p.w-z.w-0.5;xx+=scale){const q={x:xx,y:yy,w:z.w,h:z.h};if(clear(q))choices.push(q);}
+      return choices.sort((a,b)=>Math.abs(a.y-target)+0.35*Math.abs(a.x-targetX)-Math.abs(b.y-target)-0.35*Math.abs(b.x-targetX));
+    });
+    let boxes=null;
+    for(const left of candidates[0]){const right=candidates[1].find(q=>!ovl(left,q));if(right){boxes=[left,right];break;}}
+    const inside=!!boxes;
+    if(!boxes)boxes=[{x:p.x+1,y:H+2,w:a.w,h:a.h},{x:Math.max(p.x+1+a.w+2,p.x+p.w-b.w-1),y:H+2,w:b.w,h:b.h}];
+    items.push(...legendItems(types,boxes[0].x,boxes[0].y),...legendItems(lg,boxes[1].x,boxes[1].y));
+    legendBoxes.push(...boxes.map(q=>({...q,inside,land:inside?landIn(p,q):0})));occ.push(...boxes);
+    W=Math.max(W,...boxes.map(q=>q.x+q.w));H=Math.max(H,...boxes.map(q=>q.y+q.h));
+  };
+  if(doc.legendPos==='right'){
+    if(same&&lgs[0])putSide(lgs[0]);else for(const lg of lgs)if(lg)putSide(lg);
+  }else{
+    const horizontal=B.parts.every(p=>['topbottom','bars'].includes(doc.panels[p.i].mode));
+    if(horizontal&&same&&lgs[0]){
+      const lg=lgs[0],fs=LEG_PT*PT,pad=1.2,sw=fs*1.9,sh=fs*1.05,gap=1.5;
+      const widths=lg.rows.map(r=>sw+gap+tw(r.label,LEG_PT)+4*scale),width=widths.reduce((a,b)=>a+b,0)+pad*2,x=Math.max(0,(B.w-width)/2),y=H+2;
+      items.push({t:'rect',x,y,w:width,h:sh+pad*2,fill:'white',stroke:'solid',lw:0.15,km:'kstat'});
+      let xx=x+pad;for(const [j,r] of lg.rows.entries()){items.push(...swatchItems(r.fill,xx,y+pad,sw,sh),{t:'text',x:xx+sw+gap,y:y+pad+sh/2-fs/2,text:r.label,size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});xx+=widths[j];}
+      W=Math.max(W,x+width);H=y+sh+pad*2;
+    }else for(const p of B.parts){const lg=lgs[p.i];if(!lg)continue;if(lg.kind==='bubble'&&lg.kinds)putBubblePair(lg,p);else if(['ordinal','interval','pie','bubble','flow'].includes(doc.panels[p.i].mode))putInside(lg,p);else putSide(lg);}
+  }
   const F=Object.assign({show:true,notes:[],verNote:true},doc.foot||{});
-  if(F.show){ const fpt=9, fs=fpt*PT, lh=fs*1.45; let y=H+1.0;
+  if(F.show){ const fpt=12.2*scale, fs=fpt*PT, lh=fs*1.45; let y=H+1.0;
     const notes=(F.notes||[]).filter(Boolean).slice(); const ver=(doc.map&&doc.map.ver)||'b';
     /* 지표 각주(예: 2차 산업의 범위)와 막대 설명은 자동으로 */
     for(const p of B.parts){ const e=entry((doc.panels[p.i]||{}).key); if(e&&e.footnote&&isSym((doc.panels[p.i]||{}).mode)&&!notes.includes(e.footnote)) notes.push(e.footnote);
@@ -759,22 +1216,26 @@ function autoItems(doc,B){
     const inds=B.parts.map(p=>entry((doc.panels[p.i]||{}).key)).filter(Boolean);
     const years=[...new Set(inds.map(e=>e.year).filter(Boolean))]; const srcs=[...new Set(inds.map(e=>e.src).filter(Boolean))];
     const year=F.year!=null?F.year:(years.length===1?years[0]:''); const src=F.src!=null?F.src:srcs.join('·');
-    for(const n of notes.filter(Boolean)){ items.push({t:'text',x:0,y,text:n,size:fpt,fam:'gothic',align:'left',box:'none',km:'kstat'}); y+=lh; }
+    for(const n of notes.filter(Boolean)){
+      let line='';for(const ch of n){if(line&&tw(line+ch,fpt,'gothic')>W){items.push({t:'text',x:0,y,text:line,size:fpt,fam:'gothic',align:'left',box:'none',km:'kstat'});y+=lh;line='';}line+=ch;}
+      if(line){items.push({t:'text',x:0,y,text:line,size:fpt,fam:'gothic',align:'left',box:'none',km:'kstat'});y+=lh;}
+    }
     const last=y;
     if(year) items.push({t:'text',x:0,y:last,text:`(${year})`,size:fpt,fam:'serif',align:'left',box:'none',km:'kstat'});
     /* 오른쪽 끝: 지도·범례·각주 중 가장 넓은 곳에 맞춘다 */
-    W=Math.max(W,...items.filter(it=>it.t==='rect').map(it=>it.x+it.w),...notes.filter(Boolean).map(n=>tw(n,fpt,'gothic')));
+    W=Math.max(W,...items.filter(it=>it.t==='rect').map(it=>it.x+it.w));
     if(src){ const s=`(${src})`; items.push({t:'text',x:W-tw(s,fpt,'gothic')+0.3,y:last,text:s,size:fpt,fam:'gothic',align:'left',box:'none',km:'kstat'}); }
     if(year||src) y+=lh;
     H=y+0.4; }
-  return {items,w:W,h:H};
+  return {items,w:W,h:H,scaleBoxes,legendBoxes};
 }
 
 /* 한 번에: 바탕 + 항목 */
 function geometry(doc,B,A){
-  const geom={page:{w:A.w,h:A.h},panels:[],legends:[],scale:[],boxes:[],symbols:[],dots:[],leaders:[],isoTexts:[],iso:{lines:[],owners:[],labels:[]},movedCircles:[],symbolExpansion:[],barHeights:[],barScales:[],overlapRatios:[]};
+  const geom={page:{w:A.w,h:A.h},panels:[],legends:[],scaleBefore:[],scale:[],boxes:[],symbols:[],dots:[],dotCounts:[],flows:[],leaders:[],isoTexts:[],iso:{lines:[],owners:[],labels:[]},movedCircles:[],symbolExpansion:[],barHeights:[],barScales:[],overlapRatios:[]};
   for(const p of B.parts){
     geom.panels.push({x:p.x,y:p.y,w:p.w,h:p.h});
+    if(p.scaleBefore.length)geom.scaleBefore.push({panel:p.i,hits:p.scaleBefore});
     if(p.C.iso){
       const ownerOffset=geom.iso.owners.length?Math.max(...geom.iso.owners)+1:0;
       const labels=p.C.iso.labels.map(l=>({...l,x:l.x+p.x,y:l.y+p.y,name:l.text,line:l.line+ownerOffset}));
@@ -788,23 +1249,34 @@ function geometry(doc,B,A){
         }
       });
     }
-    if(p.map.scale!==false){ const ss=KM.scaleBarItems(p.L); const bb=ss.map(s=>s.t==='line'?{x:Math.min(s.x1,s.x2),y:Math.min(s.y1,s.y2),w:Math.abs(s.x2-s.x1),h:Math.abs(s.y2-s.y1)}:LG.bboxOf(doc,LG.makeItem(s.t,s)));
+    if(!A.scaleBoxes&&p.map.scale!==false){ const ss=KM.scaleBarItems(p.L,p.map.scalePos); const bb=ss.map(s=>s.t==='line'?{x:Math.min(s.x1,s.x2),y:Math.min(s.y1,s.y2),w:Math.abs(s.x2-s.x1),h:Math.abs(s.y2-s.y1)}:LG.bboxOf(doc,LG.makeItem(s.t,s)));
       if(bb.length){ const x=Math.min(...bb.map(b=>b.x)),y=Math.min(...bb.map(b=>b.y)); geom.scale.push({x:x+p.x,y:y+p.y,w:Math.max(...bb.map(b=>b.x+b.w))-x,h:Math.max(...bb.map(b=>b.y+b.h))-y}); } }
-    for(const [key,kind] of [['ubox','ulleung'],['dbox','dokdo']]) if(p.L[key]){ const b=KM.boxOf(p.L,p.L[key]); geom.boxes.push({...b,x:b.x+p.x,y:b.y+p.y,kind}); }
+    for(const [key,kind] of [['ubox','ulleung'],['dbox','dokdo'],['jbox','jeju']]) if(p.L[key]){ const b=KM.boxOf(p.L,p.L[key]); geom.boxes.push({...b,x:b.x+p.x,y:b.y+p.y,kind}); }
     const sym=p.C.sym; if(!sym) continue; const mode=doc.panels[p.i].mode;
+    for(const d of sym.dotPoints||[])geom.dots.push({...d,x:d.x+p.x,y:d.y+p.y});
+    geom.dotCounts.push(...(sym.dotCounts||[]));
+    for(const r of sym.flowRoutes||[])geom.flows.push({...r,points:r.points.map(q=>[q[0]+p.x,q[1]+p.y]),junctions:r.junctions.map(q=>[q[0]+p.x,q[1]+p.y])});
     geom.movedCircles.push(...(sym.moved||[]));geom.symbolExpansion.push((sym.ext.l||0)+(sym.ext.r||0));geom.barHeights.push(...(sym.barHeights||[]));
     geom.barScales.push(...(sym.barScales||[]));if(mode==='bubble')geom.overlapRatios.push(sym.overlapRatio||0);
     for(const b of sym.boxes){ const pad=mode==='pie'&&sym.outside?3.4:0;
       geom.symbols.push(mode==='bars'?{kind:mode,...b}:{kind:mode,cx:b.x+b.w/2,cy:b.y+b.h/2,r:b.w/2-pad}); }
-    for(const m of sym.svg.matchAll(/<(line|circle)\s+([^>]+)>/g)){ const v={}; for(const a of m[2].matchAll(/(\w+)="([^"]*)"/g)) v[a[1]]=a[2];
+    for(const m of sym.svg.replace(/<defs>[\s\S]*?<\/defs>/g,'').matchAll(/<(line|circle)\s+([^>]+)>/g)){ const v={}; for(const a of m[2].matchAll(/(\w+)="([^"]*)"/g)) v[a[1]]=a[2];
       if(m[1]==='line'&&(mode==='pie'||v.class==='ksleader')) geom.leaders.push({x1:+v.x1+p.x,y1:+v.y1+p.y,x2:+v.x2+p.x,y2:+v.y2+p.y});
-      if(m[1]==='circle'&&+v.r===0.5) geom.dots.push({x:+v.cx+p.x,y:+v.cy+p.y}); }
+      if(m[1]==='circle'&&(v.class==='ksanchor'||+v.r===0.5)) geom.dots.push({x:+v.cx+p.x,y:+v.cy+p.y}); }
   }
-  for(const it of A.items) if(it.t==='rect'&&it.fill==='white'&&it.km==='kstat') geom.legends.push({x:it.x,y:it.y,w:it.w,h:it.h});
+  if(A.scaleBoxes)geom.scale.push(...A.scaleBoxes);
+  for(const it of A.items) if(it.t==='rect'&&it.fill==='white'&&it.km==='kstat'){const b={x:it.x,y:it.y,w:it.w,h:it.h};geom.legends.push({...b,...A.legendBoxes?.find(q=>q.x===b.x&&q.y===b.y)});}
+  for(const b of A.legendBoxes||[])if(!geom.legends.some(q=>q.x===b.x&&q.y===b.y))geom.legends.push(b);
   return geom;
 }
-function compose(doc){ const B=base(doc); if(!B) return null; const A=autoItems(doc,B); return {base:B,items:A.items,w:A.w,h:A.h,warn:B.warn,geom:geometry(doc,B,A)}; }
+function compose(doc){ let B=base(doc); if(!B) return null; let A=autoItems(doc,B);
+  // A regional close-up can have less sea than the national reference. Try the
+  // smallest extra bottom margin that fits the measured size legend before a band.
+  if(doc.legendPos!=='right'&&doc.panels?.some(p=>p.mode==='bubble')&&A.legendBoxes.some(b=>b.inside===false)){
+    for(const bottom of [18,22,26]){const next=base(doc,bottom),auto=autoItems(doc,next);B=next;A=auto;if(!A.legendBoxes.some(b=>b.inside===false))break;}
+  }
+  return {base:B,items:A.items,w:A.w,h:A.h,warn:B.warn,geom:geometry(doc,B,A)}; }
 function freshPanel(key){ return {key:key||'',mode:'topbottom',n:5,classes:null,breaks:null,title:null}; }
 
-return {setStat,stat,entry,valueOf,unitsOf,classify,symbolLayout,base,autoItems,compose,niceBreaks,niceRound,freshPanel,GRAY,PANEL_KO,PART_FILL,SYM_MODES,textW,legendSize,isoContours,isoLayout,isoPoints,interpolate,stationXY};
+return {scaleLandHits,flowBreaks,canSum,setStat,stat,entry,valueOf,unitsOf,classify,symbolLayout,base,autoItems,compose,niceBreaks,niceRound,freshPanel,GRAY,PANEL_KO,PART_FILL,SYM_MODES,textW,legendSize,isoContours,isoLayout,isoPoints,interpolate,stationXY};
 })();

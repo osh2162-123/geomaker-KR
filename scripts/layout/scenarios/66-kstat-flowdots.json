@@ -1,0 +1,136 @@
+[
+ {
+  "id": "kst-flow10-0",
+  "app": "kstat",
+  "q": "전국 시도 간 인구 이동 흐름",
+  "set": {
+   "panels.0.flowFrom": [
+    "11"
+   ],
+   "panels.0.flowN": 3,
+   "panels.0.flowWidth": false
+  }
+ },
+ {
+  "id": "kst-dots10-0",
+  "app": "kstat",
+  "q": "전국 시도 인구 점묘도",
+  "set": {
+   "panels.0.dotValue": 5000000
+  }
+ },
+ {
+  "id": "kst-flow10-1",
+  "app": "kstat",
+  "q": "전국 시도 간 인구 이동 흐름",
+  "set": {
+   "panels.0.flowFrom": [
+    "26"
+   ],
+   "panels.0.flowN": 3,
+   "panels.0.flowWidth": true
+  }
+ },
+ {
+  "id": "kst-dots10-1",
+  "app": "kstat",
+  "q": "경기도 시군 인구 점묘도",
+  "set": {}
+ },
+ {
+  "id": "kst-flow10-2",
+  "app": "kstat",
+  "q": "전국 시도 간 인구 이동 흐름",
+  "set": {
+   "panels.0.flowFrom": [
+    "11",
+    "41"
+   ],
+   "panels.0.flowN": 3,
+   "panels.0.flowWidth": false
+  }
+ },
+ {
+  "id": "kst-dots10-2",
+  "app": "kstat",
+  "q": "전국 시도 제조업 종사자 점묘도",
+  "set": {}
+ },
+ {
+  "id": "kst-flow10-3",
+  "app": "kstat",
+  "q": "전국 시도 간 인구 이동 흐름",
+  "set": {
+   "panels.0.flowFrom": [
+    "11",
+    "26",
+    "30",
+    "48"
+   ],
+   "panels.0.flowN": 1,
+   "panels.0.flowWidth": false
+  }
+ },
+ {
+  "id": "kst-dots10-3",
+  "app": "kstat",
+  "q": "충청권 시도 논 면적 점묘도",
+  "set": {}
+ },
+ {
+  "id": "kst-flow10-4",
+  "app": "kstat",
+  "q": "전국 시도 간 인구 이동 흐름",
+  "set": {
+   "panels.0.flowFrom": [
+    "29",
+    "46"
+   ],
+   "panels.0.flowN": 3,
+   "panels.0.flowWidth": true
+  }
+ },
+ {
+  "id": "kst-dots10-4",
+  "app": "kstat",
+  "q": "전국 시도 인구 점묘도 두 장",
+  "set": {}
+ },
+ {
+  "id": "kst-flow10-5",
+  "app": "kstat",
+  "q": "전국 시도 간 인구 이동 흐름",
+  "set": {
+   "panels.0.flowFrom": [
+    "50"
+   ],
+   "panels.0.flowN": 3,
+   "panels.0.flowWidth": false
+  }
+ },
+ {
+  "id": "kst-dots10-5",
+  "app": "kstat",
+  "q": "전국 시도 산업별 취업자 점묘도",
+  "set": {}
+ },
+ {
+  "id": "kst-dots10-paddy-gg",
+  "app": "kstat",
+  "q": "경기도 시군 논 면적 점묘도",
+  "set": {}
+ },
+ {
+  "id": "kst-flow10-two",
+  "app": "kstat",
+  "q": "전국 시도 간 인구 이동 흐름 두 장",
+  "set": {
+   "panels.0.flowN": 2,
+   "panels.1.flowFrom": [
+    "26"
+   ],
+   "panels.1.flowN": 2,
+   "panels.1.flowWidth": true
+  }
+ }
+]

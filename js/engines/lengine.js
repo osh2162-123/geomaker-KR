@@ -68,7 +68,7 @@ function labelBox(doc,it){ const lines=String(it.text||'').split('\n'); const fs
 
 /* ───────── 기하 ───────── */
 const LW=(doc,it)=>it.lw!=null?it.lw:doc.style.lw;
-const DASH={solid:null,dash:[1.0,0.6],dot:[0.35,0.45],fine:[0.6,0.4]};
+const DASH={solid:null,dash:[1.0,0.6],dot:[0.35,0.45],fine:[0.6,0.4],dashdot:[1.8,0.6,0.1,0.6]};
 function dashOf(name,lw){ const d=DASH[name]; if(!d) return null; const k=Math.max(1,lw/0.15); return d.map(v=>v*k); }
 /* 지시선 시작점: 글자 상자 둘레에서 목표 쪽으로 */
 function leaderStart(doc,it){ const b=labelBox(doc,it); const pad=0.45; const hw=b.w/2+pad, hh=b.h/2+pad*0.8;
@@ -186,10 +186,10 @@ function itemSVG(doc,it){
     case 'sym': return labelSVG(it.x,it.y);
     case 'leader': { const [sx,sy]=leaderStart(doc,it); let s=`<line x1="${f3(sx)}" y1="${f3(sy)}" x2="${f3(it.tx)}" y2="${f3(it.ty)}" stroke="#000" stroke-width="${f3(lw*0.8)}"/>`;
       if(it.dot) s+=`<circle cx="${f3(it.tx)}" cy="${f3(it.ty)}" r="${f3(Math.max(0.35,lw*2.2))}" fill="#000"/>`; return s+labelSVG(it.x,it.y); }
-    case 'ell': return `<ellipse cx="${f3(it.cx)}" cy="${f3(it.cy)}" rx="${f3(it.rx)}" ry="${f3(it.ry)}" fill="${it.fill==='white'?'#fff':'none'}" stroke="#000" stroke-width="${f3(lw)}"${da(dashOf(it.dash,lw))} stroke-linecap="round"/>`;
+    case 'ell': return `<ellipse cx="${f3(it.cx)}" cy="${f3(it.cy)}" rx="${f3(it.rx)}" ry="${f3(it.ry)}" fill="${it.km==='kstat'?rectFill(it.fill):it.fill==='white'?'#fff':'none'}" stroke="#000" stroke-width="${f3(lw)}"${da(dashOf(it.dash,lw))} stroke-linecap="round"/>`;
     case 'line': return `<line x1="${f3(it.x1)}" y1="${f3(it.y1)}" x2="${f3(it.x2)}" y2="${f3(it.y2)}" stroke="#000" stroke-width="${f3(lw)}"${da(dashOf(it.dash,lw))}/>`;
-    case 'arrow': { const ends=arrowEnds(it,lw); let s=`<path d="${ends.d}" fill="none" stroke="#000" stroke-width="${f3(lw)}"${da(dashOf(it.dash,lw))}/>`;
-      for(const H of ends.heads) s+=`<path d="M${H.map(p=>f3(p[0])+' '+f3(p[1])).join(' L')} Z" fill="#000"/>`; return s; }
+    case 'arrow': { const color=it.km==='kstat'&&/^#[0-9a-f]{6}$/i.test(it.ksColor||'')?it.ksColor:'#000';const ends=arrowEnds(it,lw); let s=`<path d="${ends.d}" fill="none" stroke="${color}" stroke-width="${f3(lw)}"${da(dashOf(it.dash,lw))}/>`;
+      for(const H of ends.heads) s+=`<path d="M${H.map(p=>f3(p[0])+' '+f3(p[1])).join(' L')} Z" fill="${color}"/>`; return s; }
     case 'rect': { const b=bboxOf(doc,it); const st=it.stroke==='none'?'none':'#000'; return `<rect x="${f3(b.x)}" y="${f3(b.y)}" width="${f3(b.w)}" height="${f3(b.h)}" fill="${rectFill(it.fill)}" stroke="${st}" stroke-width="${f3(lw)}"${da(it.stroke==='dash'?dashOf('dash',lw):null)}/>`; }
     case 'text': { const b=labelBox(doc,it); const x=it.align==='left'?it.x:it.x; const cy=it.y+b.h/2; const bx=bboxOf(doc,it); let s='';
       if(it.box!=='none') s+=`<rect x="${f3(bx.x)}" y="${f3(bx.y)}" width="${f3(bx.w)}" height="${f3(bx.h)}" fill="#fff" stroke="${it.box==='frame'?'#000':'none'}" stroke-width="${f3(lw)}"/>`;
@@ -201,7 +201,7 @@ function itemSVG(doc,it){
 /* 화살표: 휘면 2차 곡선. 머리 자리만큼 선을 줄인다 */
 function arrowEnds(it,lw){
   const heads=[]; let x1=it.x1,y1=it.y1,x2=it.x2,y2=it.y2; const bend=it.bend||0; const [bx,by]=bend?bendPt(it):[0,0];
-  const tip=(ax,ay,px,py)=>{ const H=arrowHead(px,py,ax,ay,lw); heads.push(H); const L=Math.hypot(ax-px,ay-py)||1; const hl=Math.max(1.4,lw*9)*0.8; return [ax-(ax-px)/L*hl,ay-(ay-py)/L*hl]; };
+  const tip=(ax,ay,px,py)=>{ const headLW=it.km==='kstat'&&it.ksHead>0?it.ksHead/9:lw;const H=arrowHead(px,py,ax,ay,headLW); heads.push(H); const L=Math.hypot(ax-px,ay-py)||1; const hl=Math.max(1.4,headLW*9)*0.8; return [ax-(ax-px)/L*hl,ay-(ay-py)/L*hl]; };
   if(it.head==='end'||it.head==='both'){ const [px,py]=bend?[bx,by]:[x1,y1]; [x2,y2]=tip(x2,y2,px,py); }
   if(it.head==='both'||it.head==='start'){ const [px,py]=bend?[bx,by]:[it.x2,it.y2]; [x1,y1]=tip(x1,y1,px,py); }
   const d=bend?`M${f3(x1)} ${f3(y1)} Q${f3(bx)} ${f3(by)} ${f3(x2)} ${f3(y2)}`:`M${f3(x1)} ${f3(y1)} L${f3(x2)} ${f3(y2)}`;
@@ -232,9 +232,9 @@ function drawItems(ctx,doc,k){
       case 'sym': label(it.x,it.y); break;
       case 'leader': { const [sx,sy]=leaderStart(doc,it); ctx.lineWidth=lw*0.8; ctx.beginPath(); ctx.moveTo(sx*k,sy*k); ctx.lineTo(it.tx*k,it.ty*k); ctx.stroke();
         if(it.dot){ ctx.beginPath(); ctx.arc(it.tx*k,it.ty*k,Math.max(0.35,LW(doc,it)*2.2)*k,0,Math.PI*2); ctx.fill(); } label(it.x,it.y); break; }
-      case 'ell': ctx.lineWidth=lw; setDash(dashOf(it.dash,LW(doc,it))); ctx.lineCap='round'; ctx.beginPath(); ctx.ellipse(it.cx*k,it.cy*k,Math.max(0.01,it.rx)*k,Math.max(0.01,it.ry)*k,0,0,Math.PI*2); if(it.fill==='white'){ ctx.fillStyle='#fff'; ctx.fill(); } ctx.stroke(); break;
+      case 'ell': ctx.lineWidth=lw; setDash(dashOf(it.dash,LW(doc,it))); ctx.lineCap='round'; ctx.beginPath(); ctx.ellipse(it.cx*k,it.cy*k,Math.max(0.01,it.rx)*k,Math.max(0.01,it.ry)*k,0,0,Math.PI*2); {const fill=it.km==='kstat'?rectFill(it.fill):it.fill==='white'?'#fff':'none';if(fill!=='none'){ctx.fillStyle=fill;ctx.fill();}} ctx.stroke(); break;
       case 'line': ctx.lineWidth=lw; setDash(dashOf(it.dash,LW(doc,it))); ctx.beginPath(); ctx.moveTo(it.x1*k,it.y1*k); ctx.lineTo(it.x2*k,it.y2*k); ctx.stroke(); break;
-      case 'arrow': { const E=arrowEnds(it,LW(doc,it)); ctx.lineWidth=lw; setDash(dashOf(it.dash,LW(doc,it))); ctx.stroke(new Path2D(scalePath(E.d,k))); setDash(null);
+      case 'arrow': { if(it.km==='kstat'&&/^#[0-9a-f]{6}$/i.test(it.ksColor||'')){ctx.fillStyle=it.ksColor;ctx.strokeStyle=it.ksColor;}const E=arrowEnds(it,LW(doc,it)); ctx.lineWidth=lw; setDash(dashOf(it.dash,LW(doc,it))); ctx.stroke(new Path2D(scalePath(E.d,k))); setDash(null);
         for(const H of E.heads){ ctx.beginPath(); H.forEach((p,i)=>i?ctx.lineTo(p[0]*k,p[1]*k):ctx.moveTo(p[0]*k,p[1]*k)); ctx.closePath(); ctx.fill(); } break; }
       case 'rect': { const b=bboxOf(doc,it); if(rectFill(it.fill)!=='none'){ ctx.fillStyle=rectFill(it.fill); ctx.fillRect(b.x*k,b.y*k,b.w*k,b.h*k); }
         if(it.stroke!=='none'){ ctx.lineWidth=lw; setDash(it.stroke==='dash'?dashOf('dash',LW(doc,it)):null); ctx.strokeRect(b.x*k,b.y*k,b.w*k,b.h*k); } break; }
