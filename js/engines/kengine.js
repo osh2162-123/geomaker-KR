@@ -127,7 +127,7 @@ function layout(map){
       ubox={dx:tx-(ulb[0]-pad), dy:ty-(ulb[1]-pad), x:tx, y:ty, w:uw, h:uh, ox:ulb[0]-pad, oy:ulb[1]-pad};
       b=[b[0],Math.min(b[1],ty),Math.max(b[2],tx+uw),Math.max(b[3],ty+uh)];
       /* 독도: 울릉도에서 약 87 km 떨어져 있어 실제 자리로 넣으면 상자가 너무 커지므로, 울릉도 상자 오른쪽에 작은 상자로 따로 */
-      if(map.dokdo&&dk){ const sd=Math.max(uw*0.6,5000); const x0=tx+uw-sd, y0=ty-sd;   /* 시험지처럼 울릉도 상자 아래 오른쪽에 붙인 작은 상자 */
+      if(map.dokdo&&dk){ const sd=Math.max(uw*0.6,5000); const x0=tx+uw-sd, y0=map.statStyle===true&&map.statCombineIslands?ty:ty-sd;   /* 시험지처럼 울릉도 상자 아래 오른쪽에 붙인 작은 상자 */
         dbox={dx:x0+sd/2-dk.x, dy:y0+sd/2-dk.y, x:x0, y:y0, w:sd, h:sd, px:dk.x, py:dk.y};
         b=[b[0],Math.min(b[1],y0),b[2],b[3]]; } } }
   /* 북한 지도: 시험지처럼 휴전선 아래 남한 땅이 조금 보이게 남쪽에 여백을 둔다 */
@@ -319,7 +319,7 @@ function render(map){
     out.push(`<rect x="${f2(bx.x)}" y="${f2(bx.y)}" width="${f2(bx.w)}" height="${f2(bx.h)}" ${strokeOf('box')}/>`);
     out.push(`<path d="${geomPath(L,uf.geometry,true)}" ${strokeOf('coast',map)}/>`);
     /* 독도: 실제로는 0.2 km²가 안 되어 시험지처럼 동도·서도 두 섬을 작게 키워 그린다 */
-    if(L.dbox){ const db=boxOf(L,L.dbox); out.push(`<rect x="${f2(db.x)}" y="${f2(db.y)}" width="${f2(db.w)}" height="${f2(db.h)}" ${strokeOf('box')}/>`);
+    if(L.dbox){ const db=boxOf(L,L.dbox); if(!(map.statStyle===true&&map.statCombineIslands))out.push(`<rect x="${f2(db.x)}" y="${f2(db.y)}" width="${f2(db.w)}" height="${f2(db.h)}" ${strokeOf('box')}/>`);
       const [x,y]=toPage(L,L.dbox.px,L.dbox.py); out.push(dokdoMark(x,y)); } }
   else if(map.dokdo&&L.ul==='true'){ const dk=(D.places||[]).find(p=>p.n==='독도'); if(dk){ const [x,y]=toPage(L,dk.x,dk.y); out.push(dokdoMark(x,y)); } }
   /* 위치도: 땅이 가장 적은 모서리에 */

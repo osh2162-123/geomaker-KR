@@ -191,7 +191,7 @@ function drawSymbolLayout(P,map,L,units){
     if(overlapRatio>0.4)warn.push('원이 많이 겹쳐요. 구 합치기나 시·도 단위로 그리면 더 잘 보여요.');
     const vs=[niceRound(vmax),niceRound(vmax/3),niceRound(vmax/25)].filter((v,i,a)=>v>0&&a.indexOf(v)===i);
     const u=ind.unit?`(${ind.unit})`:'';
-    return {fill:{},warn,sym:{svg,labels,boxes,ext,moved,overlapRatio},legend:{kind:'bubble',title:`${ind.ko}${u}`,kinds,vals:vs,rads:vs.map(rad),note:selected.length?`* ${kinds.map(k=>k.label).join('·')}만 나타냄.`:null,sig:'bubble'+ind.ko+selected.join(',')+vs.join()}};
+    return {fill:{},warn,sym:{svg,labels,boxes,ext,moved,overlapRatio},legend:{kind:'bubble',divisor:vs[0]>=10000?10000:1,title:`${ind.ko}${vs[0]>=10000?u.replace(/\(([^)]+)\)/,'(만 $1)'):u}`,kinds,vals:vs,rads:vs.map(rad),note:selected.length?`* ${kinds.map(k=>k.label).join('·')}만 나타냄.`:null,sig:'bubble'+ind.ko+selected.join(',')+vs.join()}};
   }
   const legend={kind:'box',rows:(parts||[]).map((n,i)=>({fill:fills[i],label:n}))};
   legend.sig=JSON.stringify(['box','',legend.rows.map(r=>r.fill+r.label)]);
@@ -259,7 +259,7 @@ function drawSymbolLayout(P,map,L,units){
   const free=b=>!taken.some(o=>ovl(o,b))&&!(P._avoidLeaders&&blockedLeaders.some(l=>isoSegmentRange([l.x1,l.y1],[l.x2,l.y2],b)));
   if(outside) circ.forEach(o=>taken.push({x:o.x-R*0.5,y:o.y-R*0.5,w:R,h:R}));   /* 도넛 가운데(합계 자리)는 미리 비워 둔다 */
   rows.forEach((r,i)=>{ const c=slot[i]; let a=-Math.PI/2; const outs=[]; const big=r.v.indexOf(Math.max(...r.v));   /* '(%)'는 가장 큰 조각 값 아래에 한 번 */
-    if(outside||Math.hypot(r.x-c.x,r.y-c.y)>0.05){const route=mainRoutes[i];for(let j=1;j<route.length;j++)svg+=`<line x1="${f2(route[j-1][0])}" y1="${f2(route[j-1][1])}" x2="${f2(route[j][0])}" y2="${f2(route[j][1])}" stroke="#000" stroke-width="${lw}"/>`;svg+=`<circle cx="${f2(r.x)}" cy="${f2(r.y)}" r="0.5" fill="#000"/>`; }
+    if(outside||Math.hypot(r.x-c.x,r.y-c.y)>0.05){const route=mainRoutes[i];for(let j=1;j<route.length;j++)svg+=`<line x1="${f2(route[j-1][0])}" y1="${f2(route[j-1][1])}" x2="${f2(route[j][0])}" y2="${f2(route[j][1])}" stroke="#000" stroke-width="${lw}"/>`;svg+=`<circle cx="${f2(r.x)}" cy="${f2(r.y)}" r="${f2(W*0.0235)}" fill="#000" class="ksanchor"/>`; }
     r.v.forEach((v,k)=>{ if(!(v>0)) return; const a1=a+v/r.tot*Math.PI*2; svg+=`<path d="${wedge(c.x,c.y,R,a,a1)}" fill="${symbolFill(fills[k])}" stroke="#000" stroke-width="${lw}"/>`;
       if(outside){ const pct=v/r.tot*100, m=(a+a1)/2; const txt=pct.toFixed(1)+(k===big?'\n(%)':'');
         if(pct>=7){ const hr=R*0.45; let t=txt, best=null;
@@ -872,12 +872,14 @@ function base(doc){
   const out=[]; const warn=[]; let x=0, H=0; const parts=[];
   for(let i=0;i<panels.length;i++){
     const P=panels[i]; const map=Object.assign(KM.normalizeMap(doc.map),{shade:{},statStyle:true});
+    if(!Object.prototype.hasOwnProperty.call(doc.map||{},'scale'))map.scale=!['ordinal','bars','pie','bubble'].includes(P.mode);
     const kice=doc.legendPos!=='right';
     if(kice){
-      if(P.mode==='ordinal')Object.assign(map,{frame:true,jejuInset:'bl',statMinAspect:1.5,scalePos:'tl'});
-      if(P.mode==='interval')Object.assign(map,{frame:true,statBottom:30*DISPLAY_SCALE,scalePos:'tl'});
-      if(['pie','bubble'].includes(P.mode))map.statBottom=26*DISPLAY_SCALE;
-      if(P.mode==='bubble')map.scalePos='tl';
+      if(['ordinal','bars'].includes(P.mode))Object.assign(map,{frame:true,jejuInset:'bl',statMinAspect:1.5,scalePos:'tl'});
+      if(P.mode==='interval')Object.assign(map,{frame:true,statBottom:30*DISPLAY_SCALE,scalePos:'tl',statCombineIslands:true});
+      if(P.mode==='pie')map.statBottom=26*DISPLAY_SCALE;
+      if(P.mode==='bubble')map.statBottom=14*DISPLAY_SCALE;
+      if(P.mode==='bubble'){map.scalePos='tl';map.frame=true;}
       if(P.mode==='cond')map.scalePos='tl';
     }
     if(P.mode==='iso'){
@@ -935,8 +937,9 @@ function legendSize(lg){
   const fs=LEG_PT*PT, row=fs*1.55, sw=fs*1.9, sh=fs*1.05, pad=1.2;
   if(lg.kind==='bubbleTypes'){const pt=9.5*DISPLAY_SCALE,fs=pt*PT,row=fs*1.55,d=fs*0.9;return {w:pad*2+d+1.2+Math.max(...lg.rows.map(r=>tw(r.label,pt))),h:pad*2+lg.rows.length*row,fs,row,pad,d,pt};}
   if(lg.kind==='ordinal'){ const n=lg.tones.length; const lab=tw('높음',LEG_PT); return {w:pad*2+sw+1.2+lab, h:pad*2+n*sh, fs,sw,sh,row,pad}; }
-  if(lg.kind==='bubble'){ const R0=lg.rads[0]; const vw=Math.max(...lg.vals.map(v=>tw(fmt(v),LEG_PT))); const t=tw(lg.title,LEG_PT);
-    return {w:Math.max(pad*2+2*R0+1.6+vw,pad*2+t), h:pad*2+row+Math.max(2*R0,lg.vals.length*fs*1.12)+0.6, fs,sw,sh,row,pad,R0,vw}; }
+  if(lg.kind==='bubble'){ const R0=lg.rads[0]; const vw=Math.max(...lg.vals.map(v=>tw(fmt(v/(lg.divisor||1)),LEG_PT))); const t=tw(lg.title,LEG_PT);
+    const titlePt=Math.min(LEG_PT,LEG_PT*(pad*2+2*R0+1.6+vw)/(pad*2+t));
+    return {w:pad*2+2*R0+1.6+vw, h:pad*2+row+Math.max(2*R0,lg.vals.length*fs*1.12)+0.6, fs,sw,sh,row,pad,R0,vw,titlePt}; }
   const tw0=Math.max(...lg.rows.map(r=>tw(r.label,LEG_PT)), lg.title?tw(lg.title,LEG_PT)-sw-1.2:0);
   return {w:pad*2+sw+1.2+tw0, h:pad*2+(lg.title?row:0)+lg.rows.length*row-(row-sh)*0.4, fs,sw,sh,row,pad};
 }
@@ -954,13 +957,13 @@ function legendItems(lg,x,y){
     return it;
   }
   if(lg.kind==='bubble'){
-    it.push({t:'text',x:x+z.pad,y:y+z.pad,text:lg.title,size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});
+    it.push({t:'text',x:x+z.pad,y:y+z.pad,text:lg.title,size:z.titlePt||LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});
     const cx=x+z.pad+z.R0, base=y+z.pad+z.row+2*z.R0+0.2, xe=cx+z.R0+1.2;
     let ty=-1e9;   /* 값 글자는 위에서부터, 서로 겹치지 않게 아래로 민다 */
     lg.rads.forEach((r,i)=>{ const cy=base-r; it.push({t:'ell',cx,cy,rx:r,ry:r,dash:'solid',lw:0.15,fill:i===0?'white':'none',km:'kstat'});
       ty=base-2*r-z.fs/2; const ly=base-2*r;
       it.push({t:'line',x1:cx,y1:base-2*r,x2:xe,y2:ly,lw:0.1,dash:'dash',km:'kstat'});
-      it.push({t:'text',x:xe+0.4,y:ty,text:fmt(lg.vals[i]),size:LEG_PT,fam:'serif',align:'left',box:'none',km:'kstat'}); });
+      it.push({t:'text',x:xe+0.4,y:ty,text:fmt(lg.vals[i]/(lg.divisor||1)),size:LEG_PT,fam:'serif',align:'left',box:'none',km:'kstat'}); });
     return it;
   }
   let yy=y+z.pad;
@@ -1025,13 +1028,20 @@ function autoItems(doc,B){
   };
   const putBubblePair=(lg,p)=>{
     const types={kind:'bubbleTypes',rows:lg.kinds},a=legendSize(types),b=legendSize(lg);
-    let x=p.x+1,rx=Math.max(x+a.w+2,p.x+p.w-b.w-1),y=p.y+p.h-Math.max(a.h,b.h)-1;
-    let boxes=[{x,y,w:a.w,h:a.h},{x:rx,y,w:b.w,h:b.h}];
-    const inside=rx+b.w<=p.x+p.w-0.5&&boxes.every(q=>landIn(p,q)<=0.005&&!occ.some(o=>ovl(o,q)));
-    if(!inside){y=H+2;boxes=boxes.map(q=>({...q,y}));}
-    items.push(...legendItems(types,x,y),...legendItems(lg,rx,y));
+    let x=p.x+1,rx=Math.max(x+a.w+2,p.x+p.w-b.w-1);
+    const boxes=[];
+    const waterFree=q=>{for(let yy=q.y-0.3;yy<=q.y+q.h+0.3;yy+=0.5)for(let xx=q.x-0.3;xx<=q.x+q.w+0.3;xx+=0.5)if(KM.featuresAt(p.L,xx-p.x,yy-p.y).length)return false;return true;};
+    for(const [xx,z] of [[x,a],[rx,b]]){
+      const candidates=[];
+      for(let yy=p.y+p.h-z.h-1;yy>=p.y+p.h*0.52;yy-=0.5*scale){const q={x:xx,y:yy,w:z.w,h:z.h};if(waterFree(q)&&!occ.concat(boxes).some(o=>ovl(o,q)))candidates.push(q);}
+      const jj=largestUnitCenter(p.L,{code:'50'}),target=jj?p.y+jj[1]-3*scale:p.y+p.h-z.h-1;
+      boxes.push(candidates.sort((a,b)=>Math.abs(a.y-target)-Math.abs(b.y-target))[0]||{x:xx,y:H+2,w:z.w,h:z.h});
+    }
+    const inside=rx+b.w<=p.x+p.w-0.5&&boxes.every(q=>q.y+q.h<=p.y+p.h);
+    if(!inside)for(const q of boxes)q.y=H+2;
+    items.push(...legendItems(types,x,boxes[0].y),...legendItems(lg,rx,boxes[1].y));
     legendBoxes.push(...boxes.map(q=>({...q,inside,land:inside?landIn(p,q):0})));occ.push(...boxes);
-    W=Math.max(W,rx+b.w);H=Math.max(H,y+Math.max(a.h,b.h));
+    W=Math.max(W,rx+b.w);H=Math.max(H,...boxes.map(q=>q.y+q.h));
   };
   if(doc.legendPos==='right'){
     if(same&&lgs[0])putSide(lgs[0]);else for(const lg of lgs)if(lg)putSide(lg);
@@ -1097,7 +1107,7 @@ function geometry(doc,B,A){
       geom.symbols.push(mode==='bars'?{kind:mode,...b}:{kind:mode,cx:b.x+b.w/2,cy:b.y+b.h/2,r:b.w/2-pad}); }
     for(const m of sym.svg.replace(/<defs>[\s\S]*?<\/defs>/g,'').matchAll(/<(line|circle)\s+([^>]+)>/g)){ const v={}; for(const a of m[2].matchAll(/(\w+)="([^"]*)"/g)) v[a[1]]=a[2];
       if(m[1]==='line'&&(mode==='pie'||v.class==='ksleader')) geom.leaders.push({x1:+v.x1+p.x,y1:+v.y1+p.y,x2:+v.x2+p.x,y2:+v.y2+p.y});
-      if(m[1]==='circle'&&+v.r===0.5) geom.dots.push({x:+v.cx+p.x,y:+v.cy+p.y}); }
+      if(m[1]==='circle'&&(v.class==='ksanchor'||+v.r===0.5)) geom.dots.push({x:+v.cx+p.x,y:+v.cy+p.y}); }
   }
   if(A.scaleBoxes)geom.scale.push(...A.scaleBoxes);
   for(const it of A.items) if(it.t==='rect'&&it.fill==='white'&&it.km==='kstat'){const b={x:it.x,y:it.y,w:it.w,h:it.h};geom.legends.push({...b,...A.legendBoxes?.find(q=>q.x===b.x&&q.y===b.y)});}

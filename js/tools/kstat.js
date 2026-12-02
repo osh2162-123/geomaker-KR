@@ -44,6 +44,7 @@ function firstKey(){ return hasInd('aged_ratio')?'aged_ratio':(LIST[0]?LIST[0].i
 function freshDoc(){
   const d=LG.freshDoc('kstat');
   d.map=Object.assign(KM.freshMap(),{ver:'a',verPick:true,level:'sgg',metro:'split',width:65});
+  delete d.map.scale;
   d.panels=[SM.freshPanel(firstKey())];
   d.foot={show:true,notes:[],verNote:true,year:null,src:null};
   return d;
@@ -86,6 +87,7 @@ function norm(d0){
   const d=GG.clean(d0); const x=LG.normalizeDoc(d); if(x.app!=='kstat') return freshDoc();
   x.legendPos=d.legendPos==='right'?'right':'kice';
   x.map=KM.normalizeMap(d.map);
+  if(typeof d.map?.scale!=='boolean')delete x.map.scale;
   x.map.metro=d.map&&d.map.metro==='merge'?'merge':'split';
   if(x.map.area!=='sido'&&!KM.REGIONS.some(R=>R.id===x.map.area)) x.map.area='sk';
   x.map.sido=Array.isArray(x.map.sido)?x.map.sido.filter(c=>/^\d{2}$/.test(String(c))).slice(0,17).map(String):[];
@@ -297,7 +299,7 @@ function fillArea(){
 function syncForm(){
   const m=doc.map, one=m.area==='sido'&&(m.sido||[]).length===1;
   $('#ksArea').value=one?'sido:'+m.sido[0]:(KM.REGIONS.some(R=>R.id===m.area)?m.area:'sk');
-  $('#ksLevel').value=m.level==='sgg'?'sgg':'sido'; $('#ksScale').checked=m.scale!==false;
+  $('#ksLevel').value=m.level==='sgg'?'sgg':'sido'; $('#ksScale').checked=typeof m.scale==='boolean'?m.scale:!['ordinal','bars','pie','bubble'].includes(doc.panels[0]?.mode);
   $('#ksLegendPos').value=doc.legendPos==='right'?'right':'kice';
   $('#ksMetroRow').hidden=m.level!=='sgg'; $('#ksMetro').checked=m.metro!=='merge';
   /* 구 나누기는 시·군·구 단위에서만 의미 있다(시·도일 때는 줄 숨김). 체크=split(기본), 해제=merge */
@@ -375,7 +377,7 @@ function modeOf(txt){
 function parseSentence(q){
   const text=String(q||'').trim(); if(!text) return {err:'문장을 입력해 주세요.'};
   const base=Object.assign(KM.freshMap(),{ver:'a',verPick:true,level:'sgg',metro:'split',width:65});
-  const sp=KM.parse(text,base); const map=sp.map; map.units=null; if(!map.verPick){ map.ver='a'; map.verPick=true; }
+  const sp=KM.parse(text,base); const map=sp.map; if(!/축척/.test(text))delete map.scale; map.units=null; if(!map.verPick){ map.ver='a'; map.verPick=true; }
   const sidos=findSidos(text);
   let note=null;
   if(sidos.length){ map.area='sido'; map.sido=sidos.slice(0,17);
@@ -428,7 +430,7 @@ function runAsk(){
     const btns=(r.suggest||[]).map(i=>h('button',{class:'btn small',type:'button',onclick:()=>{ doc.map=Object.assign(KM.normalizeMap(r.map||doc.map),{verPick:true,level:i.level==='sido'?'sido':((r.map&&r.map.level)||'sgg')}); { const P=SM.freshPanel(i.id); if(i.parts){ P.mode='pie'; doc.map.level='sido'; } doc.panels=[P]; } changed(); renderPanels(); syncForm(); say(`${i.ko}(으)로 만들었어요. 방식은 오른쪽에서 바꿀 수 있어요.`); }},i.ko));
     if(r.alt) btns.push(h('button',{class:'btn small',type:'button',onclick:()=>{ doc.map=Object.assign(KM.normalizeMap(r.alt.map),{verPick:true}); doc.panels=r.alt.panels; changed(); renderPanels(); syncForm(); say('전국 시·도 단위 지도로 만들었어요.'); }},'전국 시·도 단위로 만들기'));
     say(r.err+(btns.length?(r.alt?' 이렇게 해 볼까요?':' 이 중에 있나요?'):''),btns); return; }
-  doc.map=Object.assign(KM.normalizeMap(r.map),{verPick:true}); doc.panels=r.panels; climateFoot(); changed(); renderPanels(); syncForm();
+  doc.map=Object.assign(KM.normalizeMap(r.map),{verPick:true}); if(typeof r.map.scale!=='boolean')delete doc.map.scale; doc.panels=r.panels; climateFoot(); changed(); renderPanels(); syncForm();
   say(`${r.panels.length}장으로 만들었어요: ${r.panels.map((P,i)=>(r.panels.length>1?SM.PANEL_KO[i]+' ':'')+describe(P)).join(' / ')}. 방식과 값은 오른쪽에서 바꿀 수 있어요.`+(r.note?' '+r.note:''));
 }
 const EX=['전국 연평균 기온 등온선','(가) 1월 평균 기온 (나) 8월 평균 기온 등온선','경상남도 시군별 노령화 지수 상위 5개·하위 5개 지역','강원도 시군 고령 인구 비율 상위 3개 하위 3개','전국 시도별 합계 출산율 5단계 높음 낮음','경기도 시군 1인 가구 비율 3단계 구간',
