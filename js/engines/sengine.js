@@ -175,6 +175,24 @@ function dotsLayout(P,map,L,units){
   if(dotsCache.size>=24)dotsCache.delete(dotsCache.keys().next().value);dotsCache.set(cacheKey,JSON.stringify(result));return result;
 }
 
+/* Exact coastline/rectangle contact, including small islands and inset geometry. */
+const landRings=new WeakMap();
+function landRectHit(L,b){
+  const q={x:b.x+0.05,y:b.y+0.05,w:Math.max(0,b.w-0.1),h:Math.max(0,b.h-0.1)};
+  if([[q.x,q.y],[q.x+q.w,q.y],[q.x,q.y+q.h],[q.x+q.w,q.y+q.h]].some(p=>KM.featuresAt(L,...p).length))return [q.x,q.y];
+  let grid=landRings.get(L);
+  if(!grid){grid=new Map();for(const f of L.feats){const polys=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;for(const poly of polys)for(const ring of poly){const points=ring.map(p=>KM.toPage(L,...p));for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];for(let x=Math.floor(Math.min(a[0],b[0])/4);x<=Math.floor(Math.max(a[0],b[0])/4);x++)for(let y=Math.floor(Math.min(a[1],b[1])/4);y<=Math.floor(Math.max(a[1],b[1])/4);y++){const key=x+':'+y;if(!grid.has(key))grid.set(key,[]);grid.get(key).push([a,b]);}}}}landRings.set(L,grid);}
+  for(let x=Math.floor(q.x/4);x<=Math.floor((q.x+q.w)/4);x++)for(let y=Math.floor(q.y/4);y<=Math.floor((q.y+q.h)/4);y++)for(const [a,b] of grid.get(x+':'+y)||[]){const hit=isoSegmentRange(a,b,q);if(hit&&hit[1]>hit[0])return [a[0]+(b[0]-a[0])*hit[0],a[1]+(b[1]-a[1])*hit[0]];}
+  return null;
+}
+function scaleLandHits(L,sb,doc={style:MST}){
+  return sb.map(s=>{const b=s.t==='line'?{x:Math.min(s.x1,s.x2)-0.06,y:Math.min(s.y1,s.y2)-0.06,w:Math.abs(s.x2-s.x1)+0.12,h:Math.abs(s.y2-s.y1)+0.12}:LG.bboxOf(doc,LG.makeItem(s.t,s));return landRectHit(L,b);}).filter(Boolean);
+}
+function flowBreaks(P,max){
+  if(Array.isArray(P.flowBreaks)&&P.flowBreaks.length===2&&P.flowBreaks.every(Number.isFinite)&&P.flowBreaks[0]>0&&P.flowBreaks[1]>P.flowBreaks[0])return P.flowBreaks.slice();
+  const nice=v=>{const e=10**Math.floor(Math.log10(Math.max(1,v)));return [1,2,2.5,5,10].map(n=>n*e).sort((a,b)=>Math.abs(a-v)-Math.abs(b-v))[0];};
+  const a=nice(max/3);return [a,Math.max(nice(max*2/3),a*2)];
+}
 /* 시도 간 이동: 동일 출발지는 선 종류로, 선택 시 이동량은 세 굵기로 표현한다. */
 function flowLayout(P,map,L,units){
   const data=entry(P.key),warn=[];
@@ -186,7 +204,7 @@ function flowLayout(P,map,L,units){
   const n=clamp(Math.round(P.flowN||3),1,10),selected=origins.flatMap((c,kind)=>[...pairs.values()].filter(r=>r.from===c).sort((a,b)=>b.v-a.v||a.to.localeCompare(b.to)).slice(0,n).map(r=>({...r,kind})));
   const spots=KM.nameSpots(L,map),centers=new Map();
   for(const u of units){const fallback=spotOfUnit(spots,u,'sido'),point=largestUnitCenter(L,u)||fallback&&[fallback.x,fallback.y];if(point){if(!KM.featuresAt(L,...point).some(f=>f.p.s===u.code)&&fallback)centers.set(u.code,[fallback.x,fallback.y]);else centers.set(u.code,point);}}
-  const max=Math.max(1,...selected.map(r=>r.v)),cuts=[max/3,max*2/3],widths=[0.66,0.82,1.24].map(v=>v*L.w/65);
+  const max=Math.max(1,...selected.map(r=>r.v)),cuts=flowBreaks(P,max),widths=[0.66,0.82,1.24].map(v=>v*L.w/65);
   const dashes=['','1.4 0.8','0.1 0.8','1.8 0.6 0.1 0.6'],routes=[];let svg='';
   const rects=[L.ubox&&KM.boxOf(L,L.ubox),L.dbox&&KM.boxOf(L,L.dbox),L.jbox?.rect].filter(Boolean);
   if(map.scale!==false){const sb=KM.scaleBarItems(L,map.scalePos).map(it=>it.t==='line'?{x:Math.min(it.x1,it.x2),y:Math.min(it.y1,it.y2),w:Math.abs(it.x2-it.x1),h:Math.abs(it.y2-it.y1)}:LG.bboxOf({style:MST},LG.makeItem(it.t,it)));rects.push(...sb);}
@@ -218,9 +236,11 @@ function flowLayout(P,map,L,units){
     svg+=`<path class="ksflow" d="M${f2(a[0])} ${f2(a[1])}Q${f2(best.control[0])} ${f2(best.control[1])} ${f2(end[0])} ${f2(end[1])}" fill="none" stroke="${color}" stroke-width="${f2(width)}" stroke-linecap="round"${dash?` stroke-dasharray="${dash}"`:''}/><path d="M${f2(end[0])} ${f2(end[1])}L${f2(h1[0])} ${f2(h1[1])}L${f2(h2[0])} ${f2(h2[1])}Z" fill="${color}"/>`;
     routes.push({...r,points:ps,width,scale:L.w/65,junctions:[a,target],headInside:[end,h1,h2].every(inDestination),cost:best.cost});
   }
-  const rows=P.flowWidth?widths.map((w,i)=>({width:w,label:i===0?`${fmt(Math.round(cuts[0]))} 미만`:i===1?`${fmt(Math.round(cuts[0]))}~${fmt(Math.round(cuts[1]))} 미만`:`${fmt(Math.round(cuts[1]))} 이상`})):origins.map((c,i)=>({dash:dashes[i],label:KM.sidoName(c)}));
-  const fill={};if(!P.flowWidth){for(const r of routes)fill['s:'+r.to]='#e5e5e5';for(const c of origins)fill['s:'+c]='#999999';rows.push({fill:'#999999',label:'출발 지역'},{fill:'#e5e5e5',label:'도착 지역'});}
-  return {fill,warn,legend:{kind:'flow',title:P.flowWidth?`이동자 수(${data.unit})`:null,rows,sig:'flow'+JSON.stringify(rows)},sym:{svg,labels:[],boxes:[],ext:{l:0,r:0,b:0},flowRoutes:routes}};
+  const flowDiv=P.flowWidth&&cuts[0]>=1000?1000:1;
+  const flowValue=v=>(v/flowDiv).toLocaleString('en-US',{maximumFractionDigits:10});
+  const rows=P.flowWidth?widths.map((w,i)=>({width:w,label:i===0?`${flowValue(cuts[0])} 미만`:i===1?`${flowValue(cuts[0])}~${flowValue(cuts[1])} 미만`:`${flowValue(cuts[1])} 이상`})):origins.map((c,i)=>({dash:dashes[i],label:KM.sidoName(c)}));
+  const fill={};if(!P.flowWidth){for(const r of routes)fill['s:'+r.to]='#e5e5e5';for(const c of origins)fill['s:'+c]='#999999';rows.push({fill:'#999999',label:'출발 지역'},{fill:'#e5e5e5',label:'도착 지역'});if(routes.some(r=>origins.includes(r.to)))warn.push('출발·도착을 겸하는 지역은 출발 음영으로 표시했어요. 도착지는 화살촉으로 확인하세요.');}
+  return {fill,warn,legend:{kind:'flow',cuts,title:P.flowWidth?`이동자 수(${flowDiv===1000?'천 ':''}${data.unit})`:null,rows,sig:'flow'+JSON.stringify(rows)},sym:{svg,labels:[],boxes:[],ext:{l:0,r:0,b:0},flowRoutes:routes}};
 }
 
 /* panel → {sym:{svg(지도 기준 좌표), labels(LG 속성, 지도 기준), boxes, ext:{l,r,b}}, legend, warn} */
@@ -962,7 +982,7 @@ function isoLayout(P,map,L){
 /* ───────── 바탕 지도(패널 나란히) ───────── */
 const GAP=4, TITLE_H=8.5;
 let DISPLAY_SCALE=1;
-function base(doc){
+function base(doc,bubbleBottom=14){
   DISPLAY_SCALE=Math.max(20,+doc.map?.width||65)/65; LEG_PT=12*DISPLAY_SCALE;
   MST=Object.assign({serif:'hysm',gothic:'hyjg',latin:'times',size:10,lw:0.15},doc.style||{});
   const panels=(doc.panels&&doc.panels.length?doc.panels:[{}]).slice(0,3);
@@ -970,14 +990,14 @@ function base(doc){
   for(let i=0;i<panels.length;i++){
     const P=panels[i]; const map=Object.assign(KM.normalizeMap(doc.map),{shade:{},statStyle:true});
     if(!Object.prototype.hasOwnProperty.call(doc.map||{},'scale'))map.scale=!['ordinal','bars','pie','bubble'].includes(P.mode);
-    if(P.mode==='flow'){map.level='sido';map.scalePos='bl';if(!P.flowWidth)map.frame=true;}
+    if(P.mode==='flow'){map.level='sido';map.statBottom=14*DISPLAY_SCALE;map.scalePos='bl';if(!P.flowWidth)map.frame=true;}
     if(P.mode==='dots')map.scalePos='bl';
     const kice=doc.legendPos!=='right';
     if(kice){
       if(['ordinal','bars'].includes(P.mode))Object.assign(map,{frame:true,jejuInset:'bl',statMinAspect:1.5,scalePos:'tl'});
       if(P.mode==='interval')Object.assign(map,{frame:true,statBottom:30*DISPLAY_SCALE,scalePos:'tl',statCombineIslands:true});
       if(P.mode==='pie')map.statBottom=26*DISPLAY_SCALE;
-      if(P.mode==='bubble')map.statBottom=14*DISPLAY_SCALE;
+      if(P.mode==='bubble')map.statBottom=bubbleBottom*DISPLAY_SCALE;
       if(P.mode==='bubble'){map.scalePos='tl';map.frame=true;}
       if(P.mode==='cond')map.scalePos='tl';
     }
@@ -989,6 +1009,8 @@ function base(doc){
       else delete map.sidoLines;
     }
     let L=KM.layout(map); if(!L){ warn.push('지도 범위를 고르세요.'); return null; }
+    const scaleBefore=map.scale!==false?scaleLandHits(L,KM.scaleBarItems(L,map.scalePos)):[];
+    if(scaleBefore.length)map.scalePos='below';
     const units=unitsOf(map,L); let C=P.mode==='flow'?flowLayout(P,map,L,units):P.mode==='dots'?dotsLayout(P,map,L,units):P.mode==='iso'?isoLayout(P,map,L):isSym(P.mode)?symbolLayout(P,map,L,units):classify(P,units);
     if(P.mode==='dots'){
       if(map.scale!==false){
@@ -1002,7 +1024,7 @@ function base(doc){
     const r=KM.render(map); if(!r) return null;
     const E=(C.sym&&C.sym.ext)||{l:0,r:0,b:0}; const y=(panels.length>1||P.title?TITLE_H*DISPLAY_SCALE:0)+(E.t||0)+(C.iso?.bands&&!C.iso.bandLegend?.inside?11:0);
     const mx=x+E.l;    /* 지도 왼쪽 위: 기호 여백(왼쪽 원그래프)만큼 오른쪽으로 */
-    parts.push({i,x:mx,y,w:r.w,h:r.h,L:r.L,map,C,svg:r.svg,ox:x,ow:E.l+r.w+E.r});
+    parts.push({i,scaleBefore,x:mx,y,w:r.w,h:r.h,L:r.L,map,C,svg:r.svg,ox:x,ow:E.l+r.w+E.r});
     x+=E.l+r.w+E.r+GAP; H=Math.max(H,y+r.h+Math.max(0,E.b));
   }
   const W=x-GAP;
@@ -1041,9 +1063,10 @@ function swatchItems(fill,x,y,w,h){
   return out;
 }
 function legendSize(lg){
-  const fs=LEG_PT*PT, row=fs*1.55, sw=fs*1.9, sh=fs*1.05, pad=1.2;
-  if(lg.kind==='flow')return {w:pad*2+sw+1.5+Math.max(...lg.rows.map(r=>tw(r.label,LEG_PT)),lg.title?tw(lg.title,LEG_PT)-sw:0),h:pad*2+row*(lg.rows.length+(lg.title?1:0)),fs,row,sw,pad};
-  if(lg.kind==='bubbleTypes'){const pt=9.5*DISPLAY_SCALE,fs=pt*PT,row=fs*1.55,d=fs*0.9;return {w:pad*2+d+1.2+Math.max(...lg.rows.map(r=>tw(r.label,pt))),h:pad*2+lg.rows.length*row,fs,row,pad,d,pt};}
+  const pt=lg.kind==='flow'?65*DISPLAY_SCALE*0.042/PT:LEG_PT;
+  const fs=pt*PT, row=fs*1.55, sw=fs*1.9, sh=fs*1.05, pad=1.2;
+  if(lg.kind==='flow')return {w:pad*2+sw+1.5+Math.max(...lg.rows.map(r=>tw(r.label,pt)),lg.title?tw(lg.title,pt)-sw:0),h:pad*2+row*(lg.rows.length+(lg.title?1:0)),fs,row,sw,pad,pt};
+  if(lg.kind==='bubbleTypes'){const pt=9.5*DISPLAY_SCALE,fs=pt*PT,row=fs*1.55,d=fs*0.9,lines=lg.rows.map(r=>{const t=String(r.label);return t.length>4?[t.slice(0,Math.ceil(t.length/2)),t.slice(Math.ceil(t.length/2))]:[t];});return {w:pad*2+d+1.2+Math.max(...lines.flat().map(t=>tw(t,pt))),h:pad*2+lines.reduce((n,r)=>n+r.length,0)*row,fs,row,pad,d,pt,lines};}
   if(lg.kind==='ordinal'){ const n=lg.tones.length; const lab=tw('높음',LEG_PT); return {w:pad*2+sw+1.2+lab, h:pad*2+n*sh, fs,sw,sh,row,pad}; }
   if(lg.kind==='bubble'){ const R0=lg.rads[0]; const vw=Math.max(...lg.vals.map(v=>tw(fmt(v/(lg.divisor||1)),LEG_PT))); const t=tw(lg.title,LEG_PT);
     const titlePt=Math.min(LEG_PT,LEG_PT*(pad*2+2*R0+1.6+vw)/(pad*2+t));
@@ -1055,11 +1078,11 @@ function legendItems(lg,x,y){
   const z=legendSize(lg); const it=[];
   it.push({t:'rect',x,y,w:z.w,h:z.h,fill:'white',stroke:'solid',lw:0.15,km:'kstat'});
   if(lg.kind==='flow'){
-    let yy=y+z.pad;if(lg.title){it.push({t:'text',x:x+z.pad,y:yy,text:lg.title,size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});yy+=z.row;}
-    for(const r of lg.rows){const mid=yy+z.fs/2;if(r.fill){it.push(...swatchItems(r.fill,x+z.pad,yy,z.sw,z.fs),{t:'text',x:x+z.pad+z.sw+1.5,y:yy,text:r.label,size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});yy+=z.row;continue;}it.push({t:'arrow',x1:x+z.pad,y1:mid,x2:x+z.pad+z.sw,y2:mid,lw:r.width||0.3*DISPLAY_SCALE,ksColor:r.width?'#4c4c4c':null,ksHead:1.6*DISPLAY_SCALE,dash:r.dash==='1.4 0.8'?'dash':r.dash==='0.1 0.8'?'dot':r.dash?'dashdot':'solid',head:'end',bend:0,km:'kstat'},{t:'text',x:x+z.pad+z.sw+1.5,y:yy,text:r.label,size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});yy+=z.row;}return it;
+    let yy=y+z.pad;if(lg.title){it.push({t:'text',x:x+z.pad,y:yy,text:lg.title,size:z.pt,fam:'gothic',align:'left',box:'none',km:'kstat'});yy+=z.row;}
+    for(const r of lg.rows){const mid=yy+z.fs/2;if(r.fill){it.push(...swatchItems(r.fill,x+z.pad,yy,z.sw,z.fs),{t:'text',x:x+z.pad+z.sw+1.5,y:yy,text:r.label,size:z.pt,fam:'gothic',align:'left',box:'none',km:'kstat'});yy+=z.row;continue;}it.push({t:'arrow',x1:x+z.pad,y1:mid,x2:x+z.pad+z.sw,y2:mid,lw:r.width||0.3*DISPLAY_SCALE,ksColor:r.width?'#4c4c4c':null,ksHead:1.6*DISPLAY_SCALE,dash:r.dash==='1.4 0.8'?'dash':r.dash==='0.1 0.8'?'dot':r.dash?'dashdot':'solid',head:'end',bend:0,km:'kstat'},{t:'text',x:x+z.pad+z.sw+1.5,y:yy,text:r.label,size:z.pt,fam:'gothic',align:'left',box:'none',km:'kstat'});yy+=z.row;}return it;
   }
   if(lg.kind==='dot'){it.push({t:'dot',x:x+z.pad+z.sw/2,y:y+z.pad+z.sh/2,r:0.595,km:'kstat'},{t:'text',x:x+z.pad+z.sw+1.2,y:y+z.pad+z.sh/2-z.fs/2,text:lg.rows[0].label,size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});return it;}
-  if(lg.kind==='bubbleTypes'){lg.rows.forEach((r,i)=>{const yy=y+z.pad+i*z.row;it.push({t:'ell',cx:x+z.pad+z.d/2,cy:yy+z.fs/2,rx:z.d/2,ry:z.d/2,fill:r.fill,dash:'solid',lw:0.15,km:'kstat'},{t:'text',x:x+z.pad+z.d+1.2,y:yy,text:r.label,size:z.pt,fam:'serif',align:'left',box:'none',km:'kstat'});});return it;}
+  if(lg.kind==='bubbleTypes'){let yy=y+z.pad;lg.rows.forEach((r,i)=>{it.push({t:'ell',cx:x+z.pad+z.d/2,cy:yy+z.fs/2,rx:z.d/2,ry:z.d/2,fill:r.fill,dash:'solid',lw:0.15,km:'kstat'});for(const text of z.lines[i]){it.push({t:'text',x:x+z.pad+z.d+1.2,y:yy,text,size:z.pt,fam:'serif',align:'left',box:'none',km:'kstat'});yy+=z.row;}});return it;}
   if(lg.kind==='ordinal'){
     const x0=x+z.pad, y0=y+z.pad;
     lg.tones.forEach((f,i)=>it.push({t:'rect',x:x0,y:y0+i*z.sh,w:z.sw,h:z.sh,fill:f,stroke:'solid',lw:0.12,km:'kstat'}));
@@ -1108,7 +1131,7 @@ function autoItems(doc,B){
     const xs=sb.flatMap(s=>s.t==='line'?[s.x1,s.x2]:[s.x,s.x+2.5]), ys=sb.flatMap(s=>s.t==='line'?[s.y1,s.y2]:[s.y,s.y+3]);
     occ.push({x:p.x+Math.min(...xs)-0.5,y:p.y+Math.min(...ys)-0.5,w:Math.max(...xs)-Math.min(...xs)+1,h:Math.max(...ys)-Math.min(...ys)+1}); sbBot=Math.max(sbBot,p.y+Math.max(...ys)+0.6);
     const bs=sb.map(s=>s.t==='line'?{x:Math.min(s.x1,s.x2),y:Math.min(s.y1,s.y2),w:Math.abs(s.x2-s.x1),h:Math.abs(s.y2-s.y1)}:LG.bboxOf(doc,LG.makeItem(s.t,s)));
-    const x=Math.min(...bs.map(b=>b.x)),y=Math.min(...bs.map(b=>b.y));scaleBoxes.push({x:x+p.x,y:y+p.y,w:Math.max(...bs.map(b=>b.x+b.w))-x,h:Math.max(...bs.map(b=>b.y+b.h))-y});
+    const x=Math.min(...bs.map(b=>b.x)),y=Math.min(...bs.map(b=>b.y));scaleBoxes.push({x:x+p.x,y:y+p.y,w:Math.max(...bs.map(b=>b.x+b.w))-x,h:Math.max(...bs.map(b=>b.y+b.h))-y,landHits:scaleLandHits(p.L,sb,doc).map(q=>[q[0]+p.x,q[1]+p.y])});
     occ.push(scaleBoxes.at(-1));
     if(p.L.ubox) occ.push(Object.assign({},KM.boxOf(p.L,p.L.ubox),{x:KM.boxOf(p.L,p.L.ubox).x+p.x,y:KM.boxOf(p.L,p.L.ubox).y+p.y}));
     if(p.L.dbox){ const b=KM.boxOf(p.L,p.L.dbox); occ.push({x:b.x+p.x,y:b.y+p.y,w:b.w,h:b.h}); } }
@@ -1135,27 +1158,29 @@ function autoItems(doc,B){
     legendY+=z.h+2;
   };
   const putInside=(lg,p,left=false)=>{
-    const z=legendSize(lg),x=left?p.x+1:p.x+p.w-z.w-1,y=p.y+p.h-z.h-1;
+    const z=legendSize(lg);let x=left?p.x+1:p.x+p.w-z.w-1,y=p.y+p.h-z.h-1;
+    if(lg.kind==='flow'){let found=null;for(let yy=y;yy>=p.y+p.h*0.45&&!found;yy-=scale)for(let xx=x;xx>=p.x+p.w*0.5;xx-=scale){const q={x:xx,y:yy,w:z.w,h:z.h};if(!landRectHit(p.L,{...q,x:xx-p.x,y:yy-p.y})&&!occ.some(o=>ovl(o,q))&&!(p.C.sym?.flowRoutes||[]).some(r=>r.points.slice(1).some((b,i)=>isoSegmentRange(r.points[i],b,{...q,x:xx-p.x,y:yy-p.y})))){found=q;break;}}if(!found){putSide(lg);return;}x=found.x;y=found.y;}
     const box={x,y,w:z.w,h:z.h};
     if(z.w>p.w-2||landIn(p,box)>0.005||occ.some(o=>ovl(o,box))){putSide(lg);return;}
     items.push(...legendItems(lg,x,y));legendBoxes.push({...box,inside:true,land:landIn(p,box)});occ.push(box);
   };
   const putBubblePair=(lg,p)=>{
     const types={kind:'bubbleTypes',rows:lg.kinds},a=legendSize(types),b=legendSize(lg);
-    let x=p.x+1,rx=Math.max(x+a.w+2,p.x+p.w-b.w-1);
-    const boxes=[];
-    const waterFree=q=>{for(let yy=q.y-0.3;yy<=q.y+q.h+0.3;yy+=0.5)for(let xx=q.x-0.3;xx<=q.x+q.w+0.3;xx+=0.5)if(KM.featuresAt(p.L,xx-p.x,yy-p.y).length)return false;return true;};
-    for(const [xx,z] of [[x,a],[rx,b]]){
-      const candidates=[];
-      for(let yy=p.y+p.h-z.h-1;yy>=p.y+p.h*0.52;yy-=0.5*scale){const q={x:xx,y:yy,w:z.w,h:z.h};if(waterFree(q)&&!occ.concat(boxes).some(o=>ovl(o,q)))candidates.push(q);}
-      const jj=largestUnitCenter(p.L,{code:'50'}),target=jj?p.y+jj[1]-3*scale:p.y+p.h-z.h-1;
-      boxes.push(candidates.sort((a,b)=>Math.abs(a.y-target)-Math.abs(b.y-target))[0]||{x:xx,y:H+2,w:z.w,h:z.h});
-    }
-    const inside=rx+b.w<=p.x+p.w-0.5&&boxes.every(q=>q.y+q.h<=p.y+p.h);
-    if(!inside)for(const q of boxes)q.y=H+2;
-    items.push(...legendItems(types,x,boxes[0].y),...legendItems(lg,rx,boxes[1].y));
+    const symbolBoxes=B.parts.flatMap(p=>p.C.sym?.boxes||[]),other=occ.filter(o=>!symbolBoxes.includes(o));
+    const clear=q=>q.x>=p.x+0.3&&q.x+q.w<=p.x+p.w-0.3&&q.y>=p.y+0.3&&q.y+q.h<=p.y+p.h-0.3&&!landRectHit(p.L,{x:q.x-p.x-0.15,y:q.y-p.y-0.15,w:q.w+0.3,h:q.h+0.3})&&!other.some(o=>ovl(o,q))&&!symbolBoxes.some(o=>Math.hypot(Math.max(q.x-(o.x+o.w/2),0,o.x+o.w/2-q.x-q.w),Math.max(q.y-(o.y+o.h/2),0,o.y+o.h/2-q.y-q.h))<o.w/2+0.15);
+    const jj=largestUnitCenter(p.L,{code:'50'}),target=jj?p.y+jj[1]-3*scale:p.y+p.h-a.h-1;
+    const candidates=[a,b].map((z,i)=>{
+      const choices=[],targetX=i?p.x+p.w-z.w-1:p.x+1;
+      for(let yy=p.y+p.h-z.h-0.5;yy>=p.y+0.5;yy-=scale)for(let xx=p.x+0.5;xx<=p.x+p.w-z.w-0.5;xx+=scale){const q={x:xx,y:yy,w:z.w,h:z.h};if(clear(q))choices.push(q);}
+      return choices.sort((a,b)=>Math.abs(a.y-target)+0.35*Math.abs(a.x-targetX)-Math.abs(b.y-target)-0.35*Math.abs(b.x-targetX));
+    });
+    let boxes=null;
+    for(const left of candidates[0]){const right=candidates[1].find(q=>!ovl(left,q));if(right){boxes=[left,right];break;}}
+    const inside=!!boxes;
+    if(!boxes)boxes=[{x:p.x+1,y:H+2,w:a.w,h:a.h},{x:Math.max(p.x+1+a.w+2,p.x+p.w-b.w-1),y:H+2,w:b.w,h:b.h}];
+    items.push(...legendItems(types,boxes[0].x,boxes[0].y),...legendItems(lg,boxes[1].x,boxes[1].y));
     legendBoxes.push(...boxes.map(q=>({...q,inside,land:inside?landIn(p,q):0})));occ.push(...boxes);
-    W=Math.max(W,rx+b.w);H=Math.max(H,...boxes.map(q=>q.y+q.h));
+    W=Math.max(W,...boxes.map(q=>q.x+q.w));H=Math.max(H,...boxes.map(q=>q.y+q.h));
   };
   if(doc.legendPos==='right'){
     if(same&&lgs[0])putSide(lgs[0]);else for(const lg of lgs)if(lg)putSide(lg);
@@ -1167,7 +1192,7 @@ function autoItems(doc,B){
       items.push({t:'rect',x,y,w:width,h:sh+pad*2,fill:'white',stroke:'solid',lw:0.15,km:'kstat'});
       let xx=x+pad;for(const [j,r] of lg.rows.entries()){items.push(...swatchItems(r.fill,xx,y+pad,sw,sh),{t:'text',x:xx+sw+gap,y:y+pad+sh/2-fs/2,text:r.label,size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});xx+=widths[j];}
       W=Math.max(W,x+width);H=y+sh+pad*2;
-    }else for(const p of B.parts){const lg=lgs[p.i];if(!lg)continue;if(lg.kind==='bubble'&&lg.kinds)putBubblePair(lg,p);else if(['ordinal','interval','pie','bubble'].includes(doc.panels[p.i].mode))putInside(lg,p);else putSide(lg);}
+    }else for(const p of B.parts){const lg=lgs[p.i];if(!lg)continue;if(lg.kind==='bubble'&&lg.kinds)putBubblePair(lg,p);else if(['ordinal','interval','pie','bubble','flow'].includes(doc.panels[p.i].mode))putInside(lg,p);else putSide(lg);}
   }
   const F=Object.assign({show:true,notes:[],verNote:true},doc.foot||{});
   if(F.show){ const fpt=12.2*scale, fs=fpt*PT, lh=fs*1.45; let y=H+1.0;
@@ -1195,9 +1220,10 @@ function autoItems(doc,B){
 
 /* 한 번에: 바탕 + 항목 */
 function geometry(doc,B,A){
-  const geom={page:{w:A.w,h:A.h},panels:[],legends:[],scale:[],boxes:[],symbols:[],dots:[],dotCounts:[],flows:[],leaders:[],isoTexts:[],iso:{lines:[],owners:[],labels:[]},movedCircles:[],symbolExpansion:[],barHeights:[],barScales:[],overlapRatios:[]};
+  const geom={page:{w:A.w,h:A.h},panels:[],legends:[],scaleBefore:[],scale:[],boxes:[],symbols:[],dots:[],dotCounts:[],flows:[],leaders:[],isoTexts:[],iso:{lines:[],owners:[],labels:[]},movedCircles:[],symbolExpansion:[],barHeights:[],barScales:[],overlapRatios:[]};
   for(const p of B.parts){
     geom.panels.push({x:p.x,y:p.y,w:p.w,h:p.h});
+    if(p.scaleBefore.length)geom.scaleBefore.push({panel:p.i,hits:p.scaleBefore});
     if(p.C.iso){
       const ownerOffset=geom.iso.owners.length?Math.max(...geom.iso.owners)+1:0;
       const labels=p.C.iso.labels.map(l=>({...l,x:l.x+p.x,y:l.y+p.y,name:l.text,line:l.line+ownerOffset}));
@@ -1231,8 +1257,14 @@ function geometry(doc,B,A){
   for(const b of A.legendBoxes||[])if(!geom.legends.some(q=>q.x===b.x&&q.y===b.y))geom.legends.push(b);
   return geom;
 }
-function compose(doc){ const B=base(doc); if(!B) return null; const A=autoItems(doc,B); return {base:B,items:A.items,w:A.w,h:A.h,warn:B.warn,geom:geometry(doc,B,A)}; }
+function compose(doc){ let B=base(doc); if(!B) return null; let A=autoItems(doc,B);
+  // A regional close-up can have less sea than the national reference. Try the
+  // smallest extra bottom margin that fits the measured size legend before a band.
+  if(doc.legendPos!=='right'&&doc.panels?.some(p=>p.mode==='bubble')&&A.legendBoxes.some(b=>b.inside===false)){
+    for(const bottom of [18,22,26]){const next=base(doc,bottom),auto=autoItems(doc,next);B=next;A=auto;if(!A.legendBoxes.some(b=>b.inside===false))break;}
+  }
+  return {base:B,items:A.items,w:A.w,h:A.h,warn:B.warn,geom:geometry(doc,B,A)}; }
 function freshPanel(key){ return {key:key||'',mode:'topbottom',n:5,classes:null,breaks:null,title:null}; }
 
-return {canSum,setStat,stat,entry,valueOf,unitsOf,classify,symbolLayout,base,autoItems,compose,niceBreaks,niceRound,freshPanel,GRAY,PANEL_KO,PART_FILL,SYM_MODES,textW,legendSize,isoContours,isoLayout,isoPoints,interpolate,stationXY};
+return {scaleLandHits,flowBreaks,canSum,setStat,stat,entry,valueOf,unitsOf,classify,symbolLayout,base,autoItems,compose,niceBreaks,niceRound,freshPanel,GRAY,PANEL_KO,PART_FILL,SYM_MODES,textW,legendSize,isoContours,isoLayout,isoPoints,interpolate,stationXY};
 })();

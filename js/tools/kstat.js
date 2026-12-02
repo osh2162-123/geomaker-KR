@@ -61,7 +61,7 @@ function cleanPanel(p){
     return q;
   }
   if(ALL_MODES.some(m=>m[0]===p.mode)) q.mode=p.mode;
-  if(IND[q.key]?.flow){q.mode='flow';q.flowFrom=Array.isArray(p.flowFrom)?[...new Set(p.flowFrom.map(String).filter(c=>/^\d{2}$/.test(c)))].slice(0,4):['11'];q.flowN=Number.isFinite(p.flowN)?Math.max(1,Math.min(10,Math.round(p.flowN))):3;q.flowWidth=p.flowWidth===true;}
+  if(IND[q.key]?.flow){q.mode='flow';q.flowFrom=Array.isArray(p.flowFrom)?[...new Set(p.flowFrom.map(String).filter(c=>/^\d{2}$/.test(c)))].slice(0,4):['11'];q.flowN=Number.isFinite(p.flowN)?Math.max(1,Math.min(10,Math.round(p.flowN))):3;q.flowWidth=p.flowWidth===true;if(Array.isArray(p.flowBreaks)&&p.flowBreaks.length===2&&p.flowBreaks.every(Number.isFinite)&&p.flowBreaks[0]>0&&p.flowBreaks[1]>p.flowBreaks[0])q.flowBreaks=p.flowBreaks.slice();}
   else if(q.mode==='flow')q.mode='topbottom';
   if(q.mode==='dots'){if(!SM.canSum(IND[q.key]))q.mode='topbottom';else q.dotValue=Number.isFinite(p.dotValue)&&p.dotValue>0?p.dotValue:null;}
   if(q.mode==='bubble'&&isParts(q.key)&&Array.isArray(p.bubbleParts)){const n=IND[q.key].parts.length;q.bubbleParts=[...new Set(p.bubbleParts.filter(i=>typeof i==='number'&&Number.isInteger(i)&&i>=0&&i<n))].slice(0,3);if(!q.bubbleParts.length)q.bubbleParts=null;}
@@ -244,8 +244,9 @@ function panelBox(P,i){
   if(P.mode==='flow'){
     const from=h('div',{class:'ksadv','data-adv':true},h('p',{class:'note'},'출발지는 1~4곳, 각 출발지에서 이동자가 많은 곳으로 그려요.'));
     for(const u of SM.unitsOf({...doc.map,level:'sido'},KM.layout({...doc.map,level:'sido'}))){const ck=h('input',{type:'checkbox','aria-label':'출발지 '+u.name});ck.checked=(P.flowFrom||['11']).includes(u.code);ck.addEventListener('change',()=>{const a=new Set(P.flowFrom||['11']);if(ck.checked)a.add(u.code);else a.delete(u.code);if(a.size<1||a.size>4){ck.checked=!ck.checked;toast('출발지는 1~4곳을 골라 주세요.');return;}P.flowFrom=[...a];changed();});from.append(h('label',{class:'ksrow ksck'},ck,u.name));}
-    const width=h('input',{type:'checkbox','aria-label':'이동량에 따라 세 굵기'});width.checked=P.flowWidth===true;width.addEventListener('change',()=>{P.flowWidth=width.checked;changed();});
-    from.append(h('label',{class:'ksrow'},'목적지 상위',num(P.flowN||3,1,10,v=>P.flowN=v,'상위 목적지 수'),'곳'),h('label',{class:'ksrow ksck'},width,'이동량에 따라 세 굵기'));box.append(from,h('p',{class:'note kssrc'},`출처: ${e.src} · ${e.year}년`));return box;
+    const width=h('input',{type:'checkbox','aria-label':'이동량에 따라 세 굵기'});width.checked=P.flowWidth===true;width.addEventListener('change',()=>{P.flowWidth=width.checked;changed();renderPanels(true);});
+    from.append(h('label',{class:'ksrow'},'목적지 상위',num(P.flowN||3,1,10,v=>P.flowN=v,'상위 목적지 수'),'곳'),h('label',{class:'ksrow ksck'},width,'이동량에 따라 세 굵기'));if(P.flowWidth){const cuts=SM.compose(doc).base.parts.find(p=>p.i===i)?.C.legend?.cuts||SM.flowBreaks(P,1);from.append(h('label',{class:'ksrow'},'굵기 경계',...cuts.map((v,i)=>num(v,1,1e9,n=>{const next=(P.flowBreaks||cuts).slice();next[i]=n;if(next[0]<next[1])P.flowBreaks=next;},'굵기 경계 '+(i+1)))));}
+    box.append(from,h('p',{class:'note kssrc'},`출처: ${e.src} · ${e.year}년`));return box;
   }
   if(P.mode==='dots'){
     const per=h('input',{type:'number',min:'0.000001',step:'any',value:P.dotValue||'',placeholder:'자동(가장 큰 지역 약 50개)','aria-label':'점 하나의 값'});per.addEventListener('change',()=>{P.dotValue=toNum(per.value)>0?toNum(per.value):null;changed();});box.append(h('label',{class:'ksrow ksadv','data-adv':true},'점 하나',per,e.unit));

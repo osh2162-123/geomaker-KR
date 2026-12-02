@@ -55,3 +55,7 @@ assert(!kl([r(4,4,2,2)],{dots:[{x:8,y:8,r:0.5}]}).some(i=>i.rule==='D'));
 assert(kl([],{dotCounts:[{code:'11',want:5,made:3}]}).some(i=>i.rule==='D'));
 assert(!kl([],{dotCounts:[{code:'11',want:3,made:3}]}).some(i=>i.rule==='D'));
 console.log('dots selftest: positive 2 / negative 2 passed');
+/* S1: geom.scale 각 원소의 landHits(육지와 축척 선/글자 bbox의 접점)가 있으면 범례 L 이슈. */
+assert.equal(kl([],{scale:[{x:0,y:0,w:5,h:2,landHits:[[5,5]]}]}).some(i=>i.rule==='L'),true,'축척이 육지에 닿으면 L (landHits 양성)');
+assert.equal(kl([],{scale:[{x:0,y:0,w:5,h:2,landHits:[]}]}).some(i=>i.rule==='L'),false,'육지 접점이 없으면 L 아님 (landHits 빈 배열)');
+console.log('scale-land selftest: positive 1 / negative 1 passed');

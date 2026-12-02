@@ -1,0 +1,34 @@
+[
+  {
+    "id": "kst-fit11-saved-cuts",
+    "app": "kstat",
+    "q": "전국 시도 간 인구 이동 흐름",
+    "set": {
+      "panels.0.flowFrom": [
+        "26"
+      ],
+      "panels.0.flowWidth": true,
+      "panels.0.flowBreaks": [
+        12345,
+        34567
+      ]
+    }
+  },
+  {
+    "id": "kst-fit11-merged-cuts",
+    "app": "kstat",
+    "q": "전국 시도 간 인구 이동 흐름",
+    "set": {
+      "panels.0.flowFrom": [
+        "29",
+        "46"
+      ],
+      "panels.0.flowWidth": true,
+      "panels.0.flowBreaks": [
+        10000,
+        30000
+      ],
+      "map.scale": false
+    }
+  }
+]
