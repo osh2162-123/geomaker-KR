@@ -47,7 +47,7 @@ function lint(texts,g){
     }
   }
   for(let i=0;i<(g.dots||[]).length;i++){const d=g.dots[i];if(d.land===false)add('D',{kind:'dot outside land',x:d.x,y:d.y,w:0,h:0});for(const b of (g.dots||[]).slice(i+1))if(d.r&&b.r&&Math.hypot(d.x-b.x,d.y-b.y)<d.r+b.r-EPS)add('D',{kind:'dot',x:d.x,y:d.y,w:0,h:0},{kind:'dot',x:b.x,y:b.y,w:0,h:0});}
-  for(const c of g.dotCounts||[])if(c.want!==c.made)add('D',{kind:'dot count mismatch '+c.code,x:0,y:0,w:0,h:0});
+  for(const c of g.dotCounts||[]){const intentional=c.intentionalOmission===true&&c.omissionReason==='land-capacity-zero'&&c.capacity===0&&c.made===0;if(c.want!==c.made&&!intentional)add('D',{kind:'dot count mismatch '+c.code,x:0,y:0,w:0,h:0});}
   for(const d of g.dots||[])if(d.r)for(const b of [...texts,...legends,...(g.scale||[])])if(Math.hypot(Math.max(b.x-d.x,0,d.x-b.x-b.w),Math.max(b.y-d.y,0,d.y-b.y-b.h))<d.r-EPS)add('D',{kind:'dot under annotation',x:d.x,y:d.y,w:0,h:0},b);
   const lineBoxes=lines.map(l=>({x:Math.min(l.x1,l.x2),y:Math.min(l.y1,l.y2),w:Math.abs(l.x2-l.x1),h:Math.abs(l.y2-l.y1)}));
   for(const a of [...texts,...legends,...symbols.map(box),...(g.scale||[]),...(g.boxes||[]),...lineBoxes,...(g.dots||[]).map(d=>({...d,w:0,h:0}))])if(!inside(box(a),page))add('O',a);

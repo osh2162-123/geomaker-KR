@@ -128,38 +128,50 @@ function wedge(cx,cy,r,a0,a1){ if(a1-a0>=Math.PI*2-1e-6) return `M${f2(cx-r)} ${
   const p=a=>[cx+r*Math.cos(a),cy+r*Math.sin(a)]; const [x0,y0]=p(a0),[x1,y1]=p(a1); return `M${f2(cx)} ${f2(cy)}L${f2(x0)} ${f2(y0)}A${f2(r)} ${f2(r)} 0 ${a1-a0>Math.PI?1:0} 1 ${f2(x1)} ${f2(y1)}Z`; }
 /* 고정 시드 점묘도: 지역 경계와 구멍을 KM의 실제 육지 판정으로 확인한다. */
 const dotsCache=new Map();
-function dotsLayout(P,map,L,units,autoPer=null){
+function dotsLayout(P,map,L,units){
   const ind=entry(P.key),warn=[];
   if(!canSum(ind))return {fill:{},legend:null,warn:['점묘도는 합산 가능한 지표에만 쓸 수 있어요.']};
-  const cacheKey=JSON.stringify([P,autoPer,map,ind.vals]);
+  const cacheKey=JSON.stringify([P,map,ind.vals]);
   if(dotsCache.has(cacheKey))return JSON.parse(dotsCache.get(cacheKey));
+  const diameter=1.19,radius=diameter/2,minGap=diameter*1.12,cellArea=Math.sqrt(3)*minGap*minGap/2;
   const rows=units.map(u=>({u,v:Array.isArray(ind.parts)?partsOf(ind,u.code,P.vals)?.reduce((a,b)=>a+b,0):valueOf(ind,u.code,P.vals)})).filter(r=>Number.isFinite(r.v)&&r.v>=0);
-  const max=Math.max(0,...rows.map(r=>r.v));
-  const target=max/50||1,pow=Math.pow(10,Math.floor(Math.log10(target))),nice=[1,2,5,10].map(v=>v*pow);
-  const per=Number.isFinite(P.dotValue)&&P.dotValue>0?P.dotValue:autoPer||nice.reduce((a,b)=>Math.abs(a-target)<Math.abs(b-target)?a:b);
-  const diameter=1.19,radius=diameter/2,minGap=diameter*1.12;
-  const dots=[],counts=[];let svg='';
   const matches=(f,u)=>u.shade.startsWith('s:')?f.p.s===u.code:u.shade==='g:12'?f.p.s==='12'&&/구$/.test(f.p.n):f.p.c===u.code;
-  for(const {u,v} of rows){
-    const want=Math.round(v/per);let seed=2166136261;
-    for(const c of P.key+':'+u.code)seed=Math.imul(seed^c.charCodeAt(0),16777619)>>>0;
+  const ringArea=ring=>{let a=0;for(let i=1;i<ring.length;i++)a+=ring[i-1][0]*ring[i][1]-ring[i][0]*ring[i-1][1];return Math.abs(a)/2;};
+  const geomArea=g=>(g.type==='Polygon'?[g.coordinates]:g.coordinates).reduce((sum,p)=>sum+Math.max(0,ringArea(p[0])-p.slice(1).reduce((a,r)=>a+ringArea(r),0)),0)*L.k*L.k;
+  // A fixed candidate packing defines capacity before the data value chooses N.
+  // Spatial bins enforce the same minimum distance across region boundaries.
+  const grid=new Map(),bins=(x,y)=>[Math.floor(x/minGap),Math.floor(y/minGap)];
+  const near=(x,y)=>{const [a,b]=bins(x,y);for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++)for(const p of grid.get(i+':'+j)||[])if(Math.hypot(p.x-x,p.y-y)<minGap)return true;return false;};
+  const reserve=p=>{const k=bins(p.x,p.y).join(':');if(!grid.has(k))grid.set(k,[]);grid.get(k).push(p);};
+  const pools=rows.map(({u,v})=>{
+    const feats=L.feats.filter(f=>matches(f,u)),landArea=feats.reduce((a,f)=>a+geomArea(f.geometry),0),areaCapacity=Math.max(0,Math.floor(landArea/cellArea));
+    const boxes=feats.map(f=>{const a=KM.toPage(L,f.fb[0],f.fb[1]),b=KM.toPage(L,f.fb[2],f.fb[3]);return {x:Math.min(a[0],b[0]),y:Math.min(a[1],b[1]),w:Math.abs(a[0]-b[0]),h:Math.abs(a[1]-b[1])};});
+    const weights=boxes.map(b=>b.w*b.h),boxArea=weights.reduce((a,b)=>a+b,0),points=[];
+    let seed=2166136261;for(const c of P.key+':'+u.code)seed=Math.imul(seed^c.charCodeAt(0),16777619)>>>0;
     const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
-    const polygons=L.feats.filter(f=>matches(f,u));
-    const boxes=polygons.map(f=>{const a=KM.toPage(L,f.fb[0],f.fb[1]),b=KM.toPage(L,f.fb[2],f.fb[3]);return {x:Math.min(a[0],b[0]),y:Math.min(a[1],b[1]),w:Math.abs(a[0]-b[0]),h:Math.abs(a[1]-b[1])};});
-    const weights=boxes.map(b=>b.w*b.h),area=weights.reduce((a,b)=>a+b,0);let made=0;
     const land=(x,y)=>KM.featuresAt(L,x,y).some(f=>matches(f,u));
-    const safe=(x,y)=>land(x,y)&&[[radius,0],[-radius,0],[0,radius],[0,-radius]].every(([dx,dy])=>land(x+dx,y+dy));
-    for(let tries=0;made<want&&tries<Math.min(30000,Math.max(3000,want*400));tries++){
-      let target=random()*area,k=0;while(k<weights.length-1&&target>weights[k])target-=weights[k++];
+    const safe=(x,y)=>land(x,y)&&Array.from({length:16},(_,i)=>i*Math.PI/8).every(a=>land(x+radius*Math.cos(a),y+radius*Math.sin(a)));
+    for(let tries=0;points.length<areaCapacity&&tries<Math.min(40000,Math.max(4000,areaCapacity*300));tries++){
+      let target=random()*boxArea,k=0;while(k<weights.length-1&&target>weights[k])target-=weights[k++];
       const b=boxes[k];if(!b)break;const x=b.x+random()*b.w,y=b.y+random()*b.h;
-      if(!safe(x,y)||dots.some(p=>Math.hypot(p.x-x,p.y-y)<minGap))continue;
-      dots.push({x,y,r:radius,code:u.code,land:true});made++;
-      svg+=`<circle class="ksdot" cx="${f2(x)}" cy="${f2(y)}" r="${f2(radius)}" fill="#000"/>`;
+      if(near(x,y)||!safe(x,y))continue;
+      const p={x,y,r:radius,code:u.code,land:true};points.push(p);reserve(p);
     }
-    counts.push({code:u.code,want,made});
-    if(made<want)warn.push(`${u.name}: 점 ${want}개 중 ${made}개를 놓았어요. 점 하나의 값을 크게 하거나 지도를 넓혀 주세요.`);
+    return {u,v,landArea,cellArea,areaCapacity,capacity:Math.min(areaCapacity,points.length),points};
+  });
+  const minimum=Math.max(0,...pools.filter(r=>r.capacity>0).map(r=>r.v/r.capacity));
+  const niceCeil=v=>{if(!(v>0))return 1;const p=Math.pow(10,Math.floor(Math.log10(v)));return [1,2,5,10].map(n=>n*p).find(n=>n>=v);};
+  const manual=Number.isFinite(P.dotValue)&&P.dotValue>0,per=manual?P.dotValue:niceCeil(minimum),dots=[],counts=[];let svg='';
+  for(const r of pools){
+    const want=Math.round(r.v/per),placed=r.points.slice(0,want),made=placed.length;
+    const intentionalOmission=r.capacity===0&&r.v>0;
+    dots.push(...placed);counts.push({code:r.u.code,value:r.v,want,made,capacity:r.capacity,areaCapacity:r.areaCapacity,landArea:r.landArea,cellArea:r.cellArea,minGap,zeroCapacity:r.capacity===0,intentionalOmission,omissionReason:intentionalOmission?'land-capacity-zero':null});
+    for(const d of placed)svg+=`<circle class="ksdot" cx="${f2(d.x)}" cy="${f2(d.y)}" r="${f2(radius)}" fill="#000"/>`;
+    if(made<want&&!intentionalOmission)warn.push(`${r.u.name}: 점이 들어갈 자리가 모자람, N을 키우세요(점 ${want}개 중 ${made}개 배치).`);
   }
-  const result={fill:{},warn,legend:{kind:'dot',title:null,per,unit:ind.unit,rows:[{fill:'#000',label:`= ${per.toLocaleString('en-US',{maximumSignificantDigits:6})}(${ind.unit})`}],sig:'dot'+per+ind.unit},sym:{svg,labels:[],boxes:[],ext:{l:0,r:0,b:0},dotPoints:dots,dotCounts:counts}};
+  const omitted=pools.filter(r=>r.capacity===0&&r.v>0).map(r=>r.u.name);if(omitted.length)warn.push(`면적이 작아 점을 못 놓은 지역: ${omitted.join('·')}.`);
+  if(!manual&&per>Math.max(0,...rows.map(r=>r.v))/40)warn.unshift(`좁은 지역의 수용량에 맞춰 점 하나를 ${per.toLocaleString('en-US',{maximumSignificantDigits:6})}(${ind.unit})로 정했어요. 점 하나의 값을 직접 고칠 수 있어요.`);
+  const result={fill:{},warn,legend:{kind:'dot',title:null,per,minimum,manual,unit:ind.unit,rows:[{fill:'#000',label:`= ${per.toLocaleString('en-US',{maximumSignificantDigits:6})}(${ind.unit})`}],sig:'dot'+per+ind.unit},sym:{svg,labels:[],boxes:[],ext:{l:0,r:0,b:0},dotPoints:dots,dotCounts:counts}};
   if(dotsCache.size>=24)dotsCache.delete(dotsCache.keys().next().value);dotsCache.set(cacheKey,JSON.stringify(result));return result;
 }
 
@@ -979,13 +991,6 @@ function base(doc){
     let L=KM.layout(map); if(!L){ warn.push('지도 범위를 고르세요.'); return null; }
     const units=unitsOf(map,L); let C=P.mode==='flow'?flowLayout(P,map,L,units):P.mode==='dots'?dotsLayout(P,map,L,units):P.mode==='iso'?isoLayout(P,map,L):isSym(P.mode)?symbolLayout(P,map,L,units):classify(P,units);
     if(P.mode==='dots'){
-      const originalPer=C.legend?.per;
-      for(let attempt=0;attempt<8&&!(P.dotValue>0)&&C.sym?.dotCounts.some(c=>c.made<c.want);attempt++){
-        const ratio=Math.max(...C.sym.dotCounts.map(c=>c.want/Math.max(1,c.made)));
-        const need=C.legend.per*Math.max(1.01,ratio)*1.1,pow=Math.pow(10,Math.floor(Math.log10(need))),per=[1,2,5,10].map(v=>v*pow).find(v=>v>=need);
-        C=dotsLayout(P,map,L,units,per);
-      }
-      if(C.legend?.per!==originalPer)C.warn.unshift(`좁은 지역에도 점이 들어가도록 점 하나를 ${C.legend.per.toLocaleString('en-US',{maximumSignificantDigits:6})}(${C.legend.unit})로 정했어요. 점 하나의 값을 직접 고칠 수 있어요.`);
       if(map.scale!==false){
         const boxes=KM.scaleBarItems(L,'bl').map(it=>it.t==='line'?{x:Math.min(it.x1,it.x2),y:Math.min(it.y1,it.y2),w:Math.abs(it.x2-it.x1),h:Math.abs(it.y2-it.y1)}:LG.bboxOf({style:MST},LG.makeItem(it.t,it)));
         const hits=C.sym?.dotPoints.some(d=>boxes.some(b=>Math.hypot(Math.max(b.x-d.x,0,d.x-b.x-b.w),Math.max(b.y-d.y,0,d.y-b.y-b.h))<d.r+0.2));
