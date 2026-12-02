@@ -2,7 +2,7 @@
 (function(root){
 'use strict';
 const EPS=0.05;
-const box=s=>s.r!=null?{x:s.cx-s.r,y:s.cy-s.r,w:2*s.r,h:2*s.r}:s;
+const box=s=>s.r!=null?{x:(s.cx??s.x)-s.r,y:(s.cy??s.y)-s.r,w:2*s.r,h:2*s.r}:s;
 const overlap=(a,b)=>Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x)>EPS&&Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y)>EPS;
 const inside=(a,b)=>a.x>=b.x-EPS&&a.y>=b.y-EPS&&a.x+a.w<=b.x+b.w+EPS&&a.y+a.h<=b.y+b.h+EPS;
 const cross=(a,b)=>{ const dx=a.x2-a.x1,dy=a.y2-a.y1,ex=b.x2-b.x1,ey=b.y2-b.y1,d=dx*ey-dy*ex; if(Math.abs(d)<1e-10)return false;
@@ -33,6 +33,22 @@ function lint(texts,g){
       if(t<=0||t>=1)continue;if(Math.hypot(l.x1+t*dx-s.cx,l.y1+t*dy-s.cy)<s.r-EPS)add('X',l,s);}
     for(const s of symbols.filter(s=>s.kind==="bars")){ const own=[[l.x1,l.y1],[l.x2,l.y2]].some(([px,py])=>px>=s.x&&px<=s.x+s.w&&py>=s.y&&py<=s.y+s.h); if(own)continue; const rg=segmentRange([l.x1,l.y1],[l.x2,l.y2],{x:s.x-0.4,y:s.y-0.4,w:s.w+0.8,h:s.h+0.8}); if(rg&&(rg[1]-rg[0])*Math.hypot(dx,dy)>EPS)add("X",l,s); }}
   const page={x:0,y:0,...g.page};
+  const flows=g.flows||[],segs=r=>r.points.slice(1).map((b,i)=>({x1:r.points[i][0],y1:r.points[i][1],x2:b[0],y2:b[1]}));
+  for(let i=0;i<flows.length;i++){
+    const a=flows[i];if(a.headInside===false)add('F',{kind:'arrowhead outside destination',...box({x:a.points.at(-1)[0],y:a.points.at(-1)[1],w:0,h:0})});
+    for(const s of segs(a)){
+      if(!inside({x:Math.min(s.x1,s.x2),y:Math.min(s.y1,s.y2),w:Math.abs(s.x2-s.x1),h:Math.abs(s.y2-s.y1)},page))add('F',{kind:'flow outside page',...s});
+      for(const b of [...texts,...legends,...(g.scale||[]),...(g.boxes||[])]){const hit=segmentRange([s.x1,s.y1],[s.x2,s.y2],b);if(hit&&(hit[1]-hit[0])*Math.hypot(s.x2-s.x1,s.y2-s.y1)>EPS)add('F',{kind:'flow',...s},b);}
+      for(const b of flows.slice(i+1))for(const t of segs(b))if(cross(s,t)){
+        const common=[a.from,a.to].filter(c=>c===b.from||c===b.to);
+        const shared=common.some(c=>{const p=a.junctions?.[c===a.from?0:1];return p&&Math.min(Math.hypot(s.x1-p[0],s.y1-p[1]),Math.hypot(s.x2-p[0],s.y2-p[1]))<2.5*(a.scale||1);});
+        if(!shared)add('F',{kind:'flow crossing',...s},{kind:'flow',...t});
+      }
+    }
+  }
+  for(let i=0;i<(g.dots||[]).length;i++){const d=g.dots[i];if(d.land===false)add('D',{kind:'dot outside land',x:d.x,y:d.y,w:0,h:0});for(const b of (g.dots||[]).slice(i+1))if(d.r&&b.r&&Math.hypot(d.x-b.x,d.y-b.y)<d.r+b.r-EPS)add('D',{kind:'dot',x:d.x,y:d.y,w:0,h:0},{kind:'dot',x:b.x,y:b.y,w:0,h:0});}
+  for(const c of g.dotCounts||[])if(c.want!==c.made)add('D',{kind:'dot count mismatch '+c.code,x:0,y:0,w:0,h:0});
+  for(const d of g.dots||[])if(d.r)for(const b of [...texts,...legends,...(g.scale||[])])if(Math.hypot(Math.max(b.x-d.x,0,d.x-b.x-b.w),Math.max(b.y-d.y,0,d.y-b.y-b.h))<d.r-EPS)add('D',{kind:'dot under annotation',x:d.x,y:d.y,w:0,h:0},b);
   const lineBoxes=lines.map(l=>({x:Math.min(l.x1,l.x2),y:Math.min(l.y1,l.y2),w:Math.abs(l.x2-l.x1),h:Math.abs(l.y2-l.y1)}));
   for(const a of [...texts,...legends,...symbols.map(box),...(g.scale||[]),...(g.boxes||[]),...lineBoxes,...(g.dots||[]).map(d=>({...d,w:0,h:0}))])if(!inside(box(a),page))add('O',a);
   for(const t of texts)for(const b of [...(g.scale||[]),...(g.boxes||[])])if(overlap(t,b)&&!inside(t,b))add('B',t,b);

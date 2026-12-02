@@ -126,6 +126,91 @@ function scaleUnit(v,u){ const steps=/^천\s?/.test(u)?['천 ','백만 ','십억
   return {v:fmt(v),u:(k||/^천/.test(u))?steps[k]+base:u}; }
 function wedge(cx,cy,r,a0,a1){ if(a1-a0>=Math.PI*2-1e-6) return `M${f2(cx-r)} ${f2(cy)}a${f2(r)} ${f2(r)} 0 1 0 ${f2(2*r)} 0a${f2(r)} ${f2(r)} 0 1 0 ${f2(-2*r)} 0Z`;
   const p=a=>[cx+r*Math.cos(a),cy+r*Math.sin(a)]; const [x0,y0]=p(a0),[x1,y1]=p(a1); return `M${f2(cx)} ${f2(cy)}L${f2(x0)} ${f2(y0)}A${f2(r)} ${f2(r)} 0 ${a1-a0>Math.PI?1:0} 1 ${f2(x1)} ${f2(y1)}Z`; }
+/* 고정 시드 점묘도: 지역 경계와 구멍을 KM의 실제 육지 판정으로 확인한다. */
+const dotsCache=new Map();
+function dotsLayout(P,map,L,units,autoPer=null){
+  const ind=entry(P.key),warn=[];
+  if(!canSum(ind))return {fill:{},legend:null,warn:['점묘도는 합산 가능한 지표에만 쓸 수 있어요.']};
+  const cacheKey=JSON.stringify([P,autoPer,map,ind.vals]);
+  if(dotsCache.has(cacheKey))return JSON.parse(dotsCache.get(cacheKey));
+  const rows=units.map(u=>({u,v:Array.isArray(ind.parts)?partsOf(ind,u.code,P.vals)?.reduce((a,b)=>a+b,0):valueOf(ind,u.code,P.vals)})).filter(r=>Number.isFinite(r.v)&&r.v>=0);
+  const max=Math.max(0,...rows.map(r=>r.v));
+  const target=max/50||1,pow=Math.pow(10,Math.floor(Math.log10(target))),nice=[1,2,5,10].map(v=>v*pow);
+  const per=Number.isFinite(P.dotValue)&&P.dotValue>0?P.dotValue:autoPer||nice.reduce((a,b)=>Math.abs(a-target)<Math.abs(b-target)?a:b);
+  const diameter=1.19,radius=diameter/2,minGap=diameter*1.12;
+  const dots=[],counts=[];let svg='';
+  const matches=(f,u)=>u.shade.startsWith('s:')?f.p.s===u.code:u.shade==='g:12'?f.p.s==='12'&&/구$/.test(f.p.n):f.p.c===u.code;
+  for(const {u,v} of rows){
+    const want=Math.round(v/per);let seed=2166136261;
+    for(const c of P.key+':'+u.code)seed=Math.imul(seed^c.charCodeAt(0),16777619)>>>0;
+    const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+    const polygons=L.feats.filter(f=>matches(f,u));
+    const boxes=polygons.map(f=>{const a=KM.toPage(L,f.fb[0],f.fb[1]),b=KM.toPage(L,f.fb[2],f.fb[3]);return {x:Math.min(a[0],b[0]),y:Math.min(a[1],b[1]),w:Math.abs(a[0]-b[0]),h:Math.abs(a[1]-b[1])};});
+    const weights=boxes.map(b=>b.w*b.h),area=weights.reduce((a,b)=>a+b,0);let made=0;
+    const land=(x,y)=>KM.featuresAt(L,x,y).some(f=>matches(f,u));
+    const safe=(x,y)=>land(x,y)&&[[radius,0],[-radius,0],[0,radius],[0,-radius]].every(([dx,dy])=>land(x+dx,y+dy));
+    for(let tries=0;made<want&&tries<Math.min(30000,Math.max(3000,want*400));tries++){
+      let target=random()*area,k=0;while(k<weights.length-1&&target>weights[k])target-=weights[k++];
+      const b=boxes[k];if(!b)break;const x=b.x+random()*b.w,y=b.y+random()*b.h;
+      if(!safe(x,y)||dots.some(p=>Math.hypot(p.x-x,p.y-y)<minGap))continue;
+      dots.push({x,y,r:radius,code:u.code,land:true});made++;
+      svg+=`<circle class="ksdot" cx="${f2(x)}" cy="${f2(y)}" r="${f2(radius)}" fill="#000"/>`;
+    }
+    counts.push({code:u.code,want,made});
+    if(made<want)warn.push(`${u.name}: 점 ${want}개 중 ${made}개를 놓았어요. 점 하나의 값을 크게 하거나 지도를 넓혀 주세요.`);
+  }
+  const result={fill:{},warn,legend:{kind:'dot',title:null,per,unit:ind.unit,rows:[{fill:'#000',label:`= ${per.toLocaleString('en-US',{maximumSignificantDigits:6})}(${ind.unit})`}],sig:'dot'+per+ind.unit},sym:{svg,labels:[],boxes:[],ext:{l:0,r:0,b:0},dotPoints:dots,dotCounts:counts}};
+  if(dotsCache.size>=24)dotsCache.delete(dotsCache.keys().next().value);dotsCache.set(cacheKey,JSON.stringify(result));return result;
+}
+
+/* 시도 간 이동: 동일 출발지는 선 종류로, 선택 시 이동량은 세 굵기로 표현한다. */
+function flowLayout(P,map,L,units){
+  const data=entry(P.key),warn=[];
+  if(!data?.flow)return {fill:{},legend:null,warn:['인구 이동 자료를 골라 주세요.']};
+  const remap=c=>map.ver==='b'&&['29','46'].includes(c)?'12':c;
+  const available=new Set(units.map(u=>u.code));
+  const pairs=new Map();for(const r of data.pairs||[]){const from=remap(r.from),to=remap(r.to),id=from+':'+to;if(from===to||!available.has(from)||!available.has(to))continue;const old=pairs.get(id);pairs.set(id,{from,to,v:r.v+(old?.v||0)});}
+  const origins=[...new Set((P.flowFrom?.length?P.flowFrom:['11']).map(remap))].filter(c=>available.has(c)).slice(0,4);
+  const n=clamp(Math.round(P.flowN||3),1,10),selected=origins.flatMap((c,kind)=>[...pairs.values()].filter(r=>r.from===c).sort((a,b)=>b.v-a.v||a.to.localeCompare(b.to)).slice(0,n).map(r=>({...r,kind})));
+  const spots=KM.nameSpots(L,map),centers=new Map();
+  for(const u of units){const fallback=spotOfUnit(spots,u,'sido'),point=largestUnitCenter(L,u)||fallback&&[fallback.x,fallback.y];if(point){if(!KM.featuresAt(L,...point).some(f=>f.p.s===u.code)&&fallback)centers.set(u.code,[fallback.x,fallback.y]);else centers.set(u.code,point);}}
+  const max=Math.max(1,...selected.map(r=>r.v)),cuts=[max/3,max*2/3],widths=[0.66,0.82,1.24].map(v=>v*L.w/65);
+  const dashes=['','1.4 0.8','0.1 0.8','1.8 0.6 0.1 0.6'],routes=[];let svg='';
+  const rects=[L.ubox&&KM.boxOf(L,L.ubox),L.dbox&&KM.boxOf(L,L.dbox),L.jbox?.rect].filter(Boolean);
+  if(map.scale!==false){const sb=KM.scaleBarItems(L,map.scalePos).map(it=>it.t==='line'?{x:Math.min(it.x1,it.x2),y:Math.min(it.y1,it.y2),w:Math.abs(it.x2-it.x1),h:Math.abs(it.y2-it.y1)}:LG.bboxOf({style:MST},LG.makeItem(it.t,it)));rects.push(...sb);}
+  const segments=ps=>ps.slice(1).map((b,i)=>({x1:ps[i][0],y1:ps[i][1],x2:b[0],y2:b[1]}));
+  for(const r of selected){
+    const a=centers.get(r.from),target=centers.get(r.to);if(!a||!target){warn.push('범위 안의 지역 중심점을 찾지 못했어요.');continue;}
+    const dx=target[0]-a[0],dy=target[1]-a[1],length=Math.hypot(dx,dy);if(length<1)continue;
+    const ux=dx/length,uy=dy/length,normal=[-uy,ux];
+    const width=P.flowWidth?widths[r.v<cuts[0]?0:r.v<cuts[1]?1:2]:0.3*L.w/65;
+    let best=null;
+    for(const bend of [0.16,0.3,0.45,0.65,0.9,-0.16,-0.3,-0.45,-0.65,-0.9,1.2,-1.2]){
+      const control=[(a[0]+target[0])/2+normal[0]*length*bend,(a[1]+target[1])/2+normal[1]*length*bend];
+      const ps=Array.from({length:51},(_,i)=>{const t=i/50;return [(1-t)**2*a[0]+2*(1-t)*t*control[0]+t*t*target[0],(1-t)**2*a[1]+2*(1-t)*t*control[1]+t*t*target[1]];});
+      const segs=segments(ps);let cost=0;
+      for(const p of ps)if(p[0]<0.5||p[0]>L.w-0.5||p[1]<0.5||p[1]>L.h-0.5)cost+=1000;
+      for(const s of segs){for(const box of rects)if(isoSegmentRange([s.x1,s.y1],[s.x2,s.y2],box))cost+=500;
+        for(const old of routes)for(const b of segments(old.points))if(symbolCross(s,b)||symbolCross(b,s)){
+          // Shared origin/destination junctions inside the same region are intentional.
+          const common=[r.from,r.to].filter(c=>c===old.from||c===old.to).map(c=>centers.get(c));
+          if(!common.some(c=>Math.min(Math.hypot(s.x1-c[0],s.y1-c[1]),Math.hypot(s.x2-c[0],s.y2-c[1]))<2.5*L.w/65))cost+=100;
+        }
+      }
+      if(!best||cost<best.cost)best={cost,points:ps,control};if(!cost)break;
+    }
+    const ps=best.points,end=ps.at(-1),prev=ps.at(-2),angle=Math.atan2(end[1]-prev[1],end[0]-prev[0]);let head=Math.max(1.2*L.w/65,width*2.2),h1,h2;
+    const inDestination=q=>KM.featuresAt(L,...q).some(f=>f.p.s===r.to);
+    for(let tries=0;tries<12;tries++){const wing=0.5*head,back=[end[0]-head*Math.cos(angle),end[1]-head*Math.sin(angle)];h1=[back[0]+wing*Math.sin(angle),back[1]-wing*Math.cos(angle)];h2=[back[0]-wing*Math.sin(angle),back[1]+wing*Math.cos(angle)];if([end,h1,h2].every(inDestination))break;head*=0.75;}
+    const dash=P.flowWidth?'':dashes[r.kind],color=P.flowWidth?'#4c4c4c':'#000';
+    svg+=`<path class="ksflow" d="M${f2(a[0])} ${f2(a[1])}Q${f2(best.control[0])} ${f2(best.control[1])} ${f2(end[0])} ${f2(end[1])}" fill="none" stroke="${color}" stroke-width="${f2(width)}" stroke-linecap="round"${dash?` stroke-dasharray="${dash}"`:''}/><path d="M${f2(end[0])} ${f2(end[1])}L${f2(h1[0])} ${f2(h1[1])}L${f2(h2[0])} ${f2(h2[1])}Z" fill="${color}"/>`;
+    routes.push({...r,points:ps,width,scale:L.w/65,junctions:[a,target],headInside:[end,h1,h2].every(inDestination),cost:best.cost});
+  }
+  const rows=P.flowWidth?widths.map((w,i)=>({width:w,label:i===0?`${fmt(Math.round(cuts[0]))} 미만`:i===1?`${fmt(Math.round(cuts[0]))}~${fmt(Math.round(cuts[1]))} 미만`:`${fmt(Math.round(cuts[1]))} 이상`})):origins.map((c,i)=>({dash:dashes[i],label:KM.sidoName(c)}));
+  const fill={};if(!P.flowWidth){for(const r of routes)fill['s:'+r.to]='#e5e5e5';for(const c of origins)fill['s:'+c]='#999999';rows.push({fill:'#999999',label:'출발 지역'},{fill:'#e5e5e5',label:'도착 지역'});}
+  return {fill,warn,legend:{kind:'flow',title:P.flowWidth?`이동자 수(${data.unit})`:null,rows,sig:'flow'+JSON.stringify(rows)},sym:{svg,labels:[],boxes:[],ext:{l:0,r:0,b:0},flowRoutes:routes}};
+}
+
 /* panel → {sym:{svg(지도 기준 좌표), labels(LG 속성, 지도 기준), boxes, ext:{l,r,b}}, legend, warn} */
 function largestUnitCenter(L,u){
   let largest=null;
@@ -873,6 +958,8 @@ function base(doc){
   for(let i=0;i<panels.length;i++){
     const P=panels[i]; const map=Object.assign(KM.normalizeMap(doc.map),{shade:{},statStyle:true});
     if(!Object.prototype.hasOwnProperty.call(doc.map||{},'scale'))map.scale=!['ordinal','bars','pie','bubble'].includes(P.mode);
+    if(P.mode==='flow'){map.level='sido';map.scalePos='bl';if(!P.flowWidth)map.frame=true;}
+    if(P.mode==='dots')map.scalePos='bl';
     const kice=doc.legendPos!=='right';
     if(kice){
       if(['ordinal','bars'].includes(P.mode))Object.assign(map,{frame:true,jejuInset:'bl',statMinAspect:1.5,scalePos:'tl'});
@@ -889,8 +976,23 @@ function base(doc){
       if(P.isoBounds!==true&&!(P.isoFill&&P.isoBounds!==false))Object.assign(map,{level:'sido',sidoLines:false,nkdo:false,han:false,rivers:[],roads:[]});
       else delete map.sidoLines;
     }
-    const L=KM.layout(map); if(!L){ warn.push('지도 범위를 고르세요.'); return null; }
-    const units=unitsOf(map,L); const C=P.mode==='iso'?isoLayout(P,map,L):isSym(P.mode)?symbolLayout(P,map,L,units):classify(P,units); C.warn=mergedWarn(entry(P.key),units,P.vals).concat(C.warn); warn.push(...C.warn.map(w=>panels.length>1?`${PANEL_KO[i]} ${w}`:w));
+    let L=KM.layout(map); if(!L){ warn.push('지도 범위를 고르세요.'); return null; }
+    const units=unitsOf(map,L); let C=P.mode==='flow'?flowLayout(P,map,L,units):P.mode==='dots'?dotsLayout(P,map,L,units):P.mode==='iso'?isoLayout(P,map,L):isSym(P.mode)?symbolLayout(P,map,L,units):classify(P,units);
+    if(P.mode==='dots'){
+      const originalPer=C.legend?.per;
+      for(let attempt=0;attempt<8&&!(P.dotValue>0)&&C.sym?.dotCounts.some(c=>c.made<c.want);attempt++){
+        const ratio=Math.max(...C.sym.dotCounts.map(c=>c.want/Math.max(1,c.made)));
+        const need=C.legend.per*Math.max(1.01,ratio)*1.1,pow=Math.pow(10,Math.floor(Math.log10(need))),per=[1,2,5,10].map(v=>v*pow).find(v=>v>=need);
+        C=dotsLayout(P,map,L,units,per);
+      }
+      if(C.legend?.per!==originalPer)C.warn.unshift(`좁은 지역에도 점이 들어가도록 점 하나를 ${C.legend.per.toLocaleString('en-US',{maximumSignificantDigits:6})}(${C.legend.unit})로 정했어요. 점 하나의 값을 직접 고칠 수 있어요.`);
+      if(map.scale!==false){
+        const boxes=KM.scaleBarItems(L,'bl').map(it=>it.t==='line'?{x:Math.min(it.x1,it.x2),y:Math.min(it.y1,it.y2),w:Math.abs(it.x2-it.x1),h:Math.abs(it.y2-it.y1)}:LG.bboxOf({style:MST},LG.makeItem(it.t,it)));
+        const hits=C.sym?.dotPoints.some(d=>boxes.some(b=>Math.hypot(Math.max(b.x-d.x,0,d.x-b.x-b.w),Math.max(b.y-d.y,0,d.y-b.y-b.h))<d.r+0.2));
+        if(hits){map.scalePos='below';C.warn.push('축척이 점을 가리지 않도록 지도 아래로 옮겼어요.');}
+      }
+    }
+    C.warn=mergedWarn(entry(P.key),units,P.vals).concat(C.warn); warn.push(...C.warn.map(w=>panels.length>1?`${PANEL_KO[i]} ${w}`:w));
     map.shade=Object.assign({},C.fill,P.extraShade||{});
     const r=KM.render(map); if(!r) return null;
     const E=(C.sym&&C.sym.ext)||{l:0,r:0,b:0}; const y=(panels.length>1||P.title?TITLE_H*DISPLAY_SCALE:0)+(E.t||0)+(C.iso?.bands&&!C.iso.bandLegend?.inside?11:0);
@@ -935,6 +1037,7 @@ function swatchItems(fill,x,y,w,h){
 }
 function legendSize(lg){
   const fs=LEG_PT*PT, row=fs*1.55, sw=fs*1.9, sh=fs*1.05, pad=1.2;
+  if(lg.kind==='flow')return {w:pad*2+sw+1.5+Math.max(...lg.rows.map(r=>tw(r.label,LEG_PT)),lg.title?tw(lg.title,LEG_PT)-sw:0),h:pad*2+row*(lg.rows.length+(lg.title?1:0)),fs,row,sw,pad};
   if(lg.kind==='bubbleTypes'){const pt=9.5*DISPLAY_SCALE,fs=pt*PT,row=fs*1.55,d=fs*0.9;return {w:pad*2+d+1.2+Math.max(...lg.rows.map(r=>tw(r.label,pt))),h:pad*2+lg.rows.length*row,fs,row,pad,d,pt};}
   if(lg.kind==='ordinal'){ const n=lg.tones.length; const lab=tw('높음',LEG_PT); return {w:pad*2+sw+1.2+lab, h:pad*2+n*sh, fs,sw,sh,row,pad}; }
   if(lg.kind==='bubble'){ const R0=lg.rads[0]; const vw=Math.max(...lg.vals.map(v=>tw(fmt(v/(lg.divisor||1)),LEG_PT))); const t=tw(lg.title,LEG_PT);
@@ -946,6 +1049,11 @@ function legendSize(lg){
 function legendItems(lg,x,y){
   const z=legendSize(lg); const it=[];
   it.push({t:'rect',x,y,w:z.w,h:z.h,fill:'white',stroke:'solid',lw:0.15,km:'kstat'});
+  if(lg.kind==='flow'){
+    let yy=y+z.pad;if(lg.title){it.push({t:'text',x:x+z.pad,y:yy,text:lg.title,size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});yy+=z.row;}
+    for(const r of lg.rows){const mid=yy+z.fs/2;if(r.fill){it.push(...swatchItems(r.fill,x+z.pad,yy,z.sw,z.fs),{t:'text',x:x+z.pad+z.sw+1.5,y:yy,text:r.label,size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});yy+=z.row;continue;}it.push({t:'arrow',x1:x+z.pad,y1:mid,x2:x+z.pad+z.sw,y2:mid,lw:r.width||0.3*DISPLAY_SCALE,ksColor:r.width?'#4c4c4c':null,ksHead:1.6*DISPLAY_SCALE,dash:r.dash==='1.4 0.8'?'dash':r.dash==='0.1 0.8'?'dot':r.dash?'dashdot':'solid',head:'end',bend:0,km:'kstat'},{t:'text',x:x+z.pad+z.sw+1.5,y:yy,text:r.label,size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});yy+=z.row;}return it;
+  }
+  if(lg.kind==='dot'){it.push({t:'dot',x:x+z.pad+z.sw/2,y:y+z.pad+z.sh/2,r:0.595,km:'kstat'},{t:'text',x:x+z.pad+z.sw+1.2,y:y+z.pad+z.sh/2-z.fs/2,text:lg.rows[0].label,size:LEG_PT,fam:'gothic',align:'left',box:'none',km:'kstat'});return it;}
   if(lg.kind==='bubbleTypes'){lg.rows.forEach((r,i)=>{const yy=y+z.pad+i*z.row;it.push({t:'ell',cx:x+z.pad+z.d/2,cy:yy+z.fs/2,rx:z.d/2,ry:z.d/2,fill:r.fill,dash:'solid',lw:0.15,km:'kstat'},{t:'text',x:x+z.pad+z.d+1.2,y:yy,text:r.label,size:z.pt,fam:'serif',align:'left',box:'none',km:'kstat'});});return it;}
   if(lg.kind==='ordinal'){
     const x0=x+z.pad, y0=y+z.pad;
@@ -988,6 +1096,7 @@ function autoItems(doc,B){
   /* 축척(패널마다) */
   const sharedScale=doc.legendPos!=='right'&&B.parts.length>1&&B.parts.every(p=>doc.panels[p.i].mode==='topbottom');
   for(const p of B.parts){ if(p.map.scale===false||sharedScale&&p.i>0) continue; const sb=KM.scaleBarItems(p.L,sharedScale?'below':p.map.scalePos);
+    if(doc.panels[p.i].mode==='dots'){const left=Math.min(...sb.map(s=>s.t==='line'?Math.min(s.x1,s.x2):LG.bboxOf(doc,LG.makeItem(s.t,s)).x));if(left<0.3)for(const s of sb){if(s.t==='line'){s.x1+=0.3-left;s.x2+=0.3-left;}else s.x+=0.3-left;}}
     const dx=sharedScale?(B.w/2-(Math.min(...sb.map(s=>s.t==='line'?Math.min(s.x1,s.x2):s.x))+Math.max(...sb.map(s=>s.t==='line'?Math.max(s.x1,s.x2):s.x)))/2)-p.x:0;
     if(dx)for(const s of sb){if(s.t==='line'){s.x1+=dx;s.x2+=dx;}else s.x+=dx;}
     for(const s of sb){ const o=Object.assign({},s,{km:'kstat'}); if(o.t==='line'){ o.x1+=p.x; o.x2+=p.x; o.y1+=p.y; o.y2+=p.y; } else { o.x+=p.x; o.y+=p.y; } items.push(o); }
@@ -1081,7 +1190,7 @@ function autoItems(doc,B){
 
 /* 한 번에: 바탕 + 항목 */
 function geometry(doc,B,A){
-  const geom={page:{w:A.w,h:A.h},panels:[],legends:[],scale:[],boxes:[],symbols:[],dots:[],leaders:[],isoTexts:[],iso:{lines:[],owners:[],labels:[]},movedCircles:[],symbolExpansion:[],barHeights:[],barScales:[],overlapRatios:[]};
+  const geom={page:{w:A.w,h:A.h},panels:[],legends:[],scale:[],boxes:[],symbols:[],dots:[],dotCounts:[],flows:[],leaders:[],isoTexts:[],iso:{lines:[],owners:[],labels:[]},movedCircles:[],symbolExpansion:[],barHeights:[],barScales:[],overlapRatios:[]};
   for(const p of B.parts){
     geom.panels.push({x:p.x,y:p.y,w:p.w,h:p.h});
     if(p.C.iso){
@@ -1101,6 +1210,9 @@ function geometry(doc,B,A){
       if(bb.length){ const x=Math.min(...bb.map(b=>b.x)),y=Math.min(...bb.map(b=>b.y)); geom.scale.push({x:x+p.x,y:y+p.y,w:Math.max(...bb.map(b=>b.x+b.w))-x,h:Math.max(...bb.map(b=>b.y+b.h))-y}); } }
     for(const [key,kind] of [['ubox','ulleung'],['dbox','dokdo'],['jbox','jeju']]) if(p.L[key]){ const b=KM.boxOf(p.L,p.L[key]); geom.boxes.push({...b,x:b.x+p.x,y:b.y+p.y,kind}); }
     const sym=p.C.sym; if(!sym) continue; const mode=doc.panels[p.i].mode;
+    for(const d of sym.dotPoints||[])geom.dots.push({...d,x:d.x+p.x,y:d.y+p.y});
+    geom.dotCounts.push(...(sym.dotCounts||[]));
+    for(const r of sym.flowRoutes||[])geom.flows.push({...r,points:r.points.map(q=>[q[0]+p.x,q[1]+p.y]),junctions:r.junctions.map(q=>[q[0]+p.x,q[1]+p.y])});
     geom.movedCircles.push(...(sym.moved||[]));geom.symbolExpansion.push((sym.ext.l||0)+(sym.ext.r||0));geom.barHeights.push(...(sym.barHeights||[]));
     geom.barScales.push(...(sym.barScales||[]));if(mode==='bubble')geom.overlapRatios.push(sym.overlapRatio||0);
     for(const b of sym.boxes){ const pad=mode==='pie'&&sym.outside?3.4:0;
@@ -1117,5 +1229,5 @@ function geometry(doc,B,A){
 function compose(doc){ const B=base(doc); if(!B) return null; const A=autoItems(doc,B); return {base:B,items:A.items,w:A.w,h:A.h,warn:B.warn,geom:geometry(doc,B,A)}; }
 function freshPanel(key){ return {key:key||'',mode:'topbottom',n:5,classes:null,breaks:null,title:null}; }
 
-return {setStat,stat,entry,valueOf,unitsOf,classify,symbolLayout,base,autoItems,compose,niceBreaks,niceRound,freshPanel,GRAY,PANEL_KO,PART_FILL,SYM_MODES,textW,legendSize,isoContours,isoLayout,isoPoints,interpolate,stationXY};
+return {canSum,setStat,stat,entry,valueOf,unitsOf,classify,symbolLayout,base,autoItems,compose,niceBreaks,niceRound,freshPanel,GRAY,PANEL_KO,PART_FILL,SYM_MODES,textW,legendSize,isoContours,isoLayout,isoPoints,interpolate,stationXY};
 })();

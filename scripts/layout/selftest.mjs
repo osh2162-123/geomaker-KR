@@ -44,3 +44,14 @@ assert(kl([],{iso:{lines:[[[0,4.1],[10,4.1]]],labels:[{...ilabel,line:1}]}}).som
 assert(!kl([],{iso:{lines:[[[0,5],[3.9,5]],[[6.1,5],[10,5]]],owners:[0,0],labels:[ilabel]}}).some(i=>i.rule==='I'));
 assert(!kl([],{iso:{lines:[[[0,5],[4.3,5]]],labels:[{...ilabel,mode:'end'}]}}).some(i=>i.rule==='I'));
 console.log('contour selftest: 4 cases passed');
+const flow=(points,extra={})=>({points,from:'11',to:'41',...extra});
+assert(kl([],{flows:[flow([[1,1],[9,9]]),flow([[1,9],[9,1]],{from:'26',to:'47'})]}).some(i=>i.rule==='F'));
+assert(kl([r(4,4,2,2)],{flows:[flow([[1,5],[9,5]])]}).some(i=>i.rule==='F'));
+assert(!kl([],{flows:[flow([[1,1],[9,1]]),flow([[1,9],[9,9]],{from:'26',to:'47'})]}).some(i=>i.rule==='F'));
+assert(!kl([r(4,4,2,2)],{flows:[flow([[1,1],[9,1]])]}).some(i=>i.rule==='F'));
+console.log('flow selftest: positive 2 / negative 2 passed');
+assert(kl([r(4,4,2,2)],{dots:[{x:5,y:5,r:0.5}]}).some(i=>i.rule==='D'));
+assert(!kl([r(4,4,2,2)],{dots:[{x:8,y:8,r:0.5}]}).some(i=>i.rule==='D'));
+assert(kl([],{dotCounts:[{code:'11',want:5,made:3}]}).some(i=>i.rule==='D'));
+assert(!kl([],{dotCounts:[{code:'11',want:3,made:3}]}).some(i=>i.rule==='D'));
+console.log('dots selftest: positive 2 / negative 2 passed');

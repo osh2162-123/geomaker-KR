@@ -19,6 +19,8 @@ const STAT=(window.GMDATA&&window.GMDATA.kstat)||null;
 SM.setStat(STAT);
 const HAS=!!KM.data()&&!!STAT&&!!STAT.ind;
 const IND=(STAT&&STAT.ind)||{};
+const FLOW=(window.GMDATA&&window.GMDATA.kflow)||null;
+if(FLOW)IND.migration={id:'migration',ko:'시도 간 인구 이동',level:'sido',flow:true,unit:FLOW.unit,year:FLOW.year,src:FLOW.src,tbl:FLOW.tbl,pairs:FLOW.pairs,alias:['인구 이동','전출','전입','흐름','유선']};
 const hasOwn=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const NORMALS=(window.GMDATA&&window.GMDATA.knormals)||{stations:[],skip:[],vars:{}};
 const CLIMATE=NORMALS.vars||{};
@@ -28,14 +30,14 @@ function climatePoints(id){ const skip=new Set((NORMALS.skip||[]).map(String)), 
     .map(s=>({n:s.n,lat:s.lat,lon:s.lon,v:vals[s.id]})); }
 const CLIMATE_LIST=Object.entries(CLIMATE).map(([id,i])=>({id,ko:i.ko,unit:i.unit,alias:[],parts:false}));
 /* 지도에 쓸 수 있는 지표: 값이 하나인 것, 그리고 구성(조각) 자료가 있는 것(parts). 유선도용 flow는 다음 묶음 */
-const LIST=Object.entries(IND).filter(([id,i])=>i&&!i.flow).map(([id,i])=>({id,ko:i.ko,level:i.level,unit:i.unit,alias:i.alias||[],parts:Array.isArray(i.parts)}));
+const LIST=Object.entries(IND).filter(([id,i])=>i).map(([id,i])=>({id,ko:i.ko,level:i.level,unit:i.unit,alias:i.alias||[],parts:Array.isArray(i.parts)}));
 const isParts=id=>hasOwn(IND,id)&&Array.isArray(IND[id].parts);
 const MODES=[['topbottom','상위·하위'],['cond','조건'],['ordinal','단계'],['interval','구간']];
 const SYMS=[['pie','원그래프'],['bars','막대'],['bubble','비례 원']];   /* 기호 방식: pie·bars는 조각 자료가 있는 지표만 */
-const ALL_MODES=[...MODES,...SYMS];
+const ALL_MODES=[...MODES,...SYMS,['flow','흐름 화살표'],['dots','점묘도']];
 const B2A=(()=>{ const m={}; for(const [a,b] of Object.entries((STAT&&STAT.a2b)||{})) m[b]=a; return m; })();
 const MODE_HELP={topbottom:'상위 N개는 진한 회색, 하위 N개는 연한 회색으로 칠해요. 값과 지표 이름은 그림에 안 나와요.',cond:'조건에 맞는 지역만 한 가지 회색으로 칠해요.',ordinal:'값의 높고 낮음을 단계 회색으로 나타내요. 범례에는 숫자 없이 높음↕낮음만 써요.',interval:'값의 구간별로 칠하고 범례에 이상~미만을 적어요.',
-  pie:'지역마다 구성 비율을 원그래프로 그려요. 지역이 8곳 이하면 지도 밖에 놓고 지시선으로 이어요.',bars:'지역 안에 조각별 작은 막대를 그려요.',bubble:'값이 클수록 큰 원을 그려요. 원끼리 겹쳐도 자리는 그대로예요.'};
+  pie:'지역마다 구성 비율을 원그래프로 그려요. 지역이 8곳 이하면 지도 밖에 놓고 지시선으로 이어요.',bars:'지역 안에 조각별 작은 막대를 그려요.',bubble:'값이 클수록 큰 원을 그려요. 원끼리 겹쳐도 자리는 그대로예요.',flow:'출발지별 상위 목적지로 향하는 이동을 화살표로 그려요.',dots:'점 하나가 같은 수량을 나타내요. 같은 자료와 설정은 항상 같은 점 위치로 그려요.'};
 
 /* ───────── 상태 ───────── */
 const hasInd=id=>hasOwn(IND,id)&&!!IND[id];
@@ -59,6 +61,9 @@ function cleanPanel(p){
     return q;
   }
   if(ALL_MODES.some(m=>m[0]===p.mode)) q.mode=p.mode;
+  if(IND[q.key]?.flow){q.mode='flow';q.flowFrom=Array.isArray(p.flowFrom)?[...new Set(p.flowFrom.map(String).filter(c=>/^\d{2}$/.test(c)))].slice(0,4):['11'];q.flowN=Number.isFinite(p.flowN)?Math.max(1,Math.min(10,Math.round(p.flowN))):3;q.flowWidth=p.flowWidth===true;}
+  else if(q.mode==='flow')q.mode='topbottom';
+  if(q.mode==='dots'){if(!SM.canSum(IND[q.key]))q.mode='topbottom';else q.dotValue=Number.isFinite(p.dotValue)&&p.dotValue>0?p.dotValue:null;}
   if(q.mode==='bubble'&&isParts(q.key)&&Array.isArray(p.bubbleParts)){const n=IND[q.key].parts.length;q.bubbleParts=[...new Set(p.bubbleParts.filter(i=>typeof i==='number'&&Number.isInteger(i)&&i>=0&&i<n))].slice(0,3);if(!q.bubbleParts.length)q.bubbleParts=null;}
   if(['outside','inside'].includes(p.place)) q.place=p.place;   /* 자동은 값 없음 */
   if(Array.isArray(p.pick)){ const pk=p.pick.map(String).filter(c=>/^\d{2,5}$/.test(c)).slice(0,300); q.pick=pk.length?pk:null; }
@@ -78,7 +83,7 @@ function cleanPanel(p){
       else if(!Array.isArray(x)&&num(x)) v[k]=+x; }
     q.vals=Object.keys(v).length?v:null; }
   /* 지표와 방식이 맞지 않으면 맞춘다(원그래프·막대는 조각 자료가 있는 지표만) */
-  if(isParts(q.key)&&!SYMS.some(m=>m[0]===q.mode)) q.mode='pie';
+  if(isParts(q.key)&&q.mode!=='dots'&&!SYMS.some(m=>m[0]===q.mode)) q.mode='pie';
   else if(!isParts(q.key)&&(q.mode==='pie'||q.mode==='bars')) q.mode='topbottom';
   return q;
 }
@@ -210,11 +215,12 @@ function panelBox(P,i){
     e?h('span',{class:'kstag'},climate?'기후 평년값':Array.isArray(e.parts)?'구성 지표':(e.level==='sido'?'시·도 단위':'시·군·구 단위')):null,
     many?h('button',{class:'btn small',type:'button',onclick:()=>{ doc.panels.splice(i,1); climateFoot(); changed(); renderPanels(); syncForm(); }},'삭제'):null);
   const pick=h('label',{class:'ksrow'},h('span',null,'지표'),indSelect(P,id=>{ P.key=id; P.vals=null; P.breaks=null; P.pick=null; delete P.bubbleParts; const ie=IND[id];
-    if(isClimate(id)) Object.assign(P,cleanPanel({key:id}));
+    if(ie?.flow){Object.assign(P,cleanPanel({key:id}));doc.map.level='sido';}
+    else if(isClimate(id)) Object.assign(P,cleanPanel({key:id}));
     else if(isParts(id)){ delete P.pts; delete P.step; delete P.isoBounds; if(!SYMS.some(m=>m[0]===P.mode)) P.mode='pie'; doc.map.level='sido'; }   /* 조각 지표는 시·도 단위 기호 지도가 기본 */
-    else{ if(P.mode==='iso'){ delete P.pts; delete P.step; delete P.isoBounds; P.label=null; } if(P.mode==='iso'||P.mode==='pie'||P.mode==='bars') setMode(P,'topbottom'); if(i===0&&ie&&ie.level==='sido'&&doc.map.level==='sgg') doc.map.level='sido'; }
+    else{ if(P.mode==='iso'){ delete P.pts; delete P.step; delete P.isoBounds; P.label=null; } if(['iso','pie','bars','flow'].includes(P.mode)||P.mode==='dots'&&!SM.canSum(ie)) setMode(P,'topbottom'); if(i===0&&ie&&ie.level==='sido'&&doc.map.level==='sgg') doc.map.level='sido'; }
     climateFoot(); changed(); renderPanels(); syncForm(); }));
-  const modeList=climate?[['iso','등치선']]:isParts(P.key)?SYMS:[...MODES,['bubble','비례 원']];
+  const modeList=climate?[['iso','등치선']]:e?.flow?[['flow','흐름 화살표']]:[...(isParts(P.key)?SYMS:[...MODES,['bubble','비례 원']]),...(SM.canSum(e)?[['dots','점묘도']]:[])];
   const seg=h('div',{class:'ksseg',role:'group','aria-label':'칠하는 방식',style:`grid-template-columns:repeat(${modeList.length},1fr)`});
   for(const [m,lb] of modeList) seg.append(h('button',{type:'button','aria-pressed':String(P.mode===m),onclick:()=>{ setMode(P,m); changed(); renderPanels(); }},lb));
   const box=h('div',{class:'kspanel'},head,pick,seg,h('p',{class:'note kshelp'},MODE_HELP[P.mode]||''));
@@ -235,6 +241,15 @@ function panelBox(P,i){
     return box;
   }
   const num=(val,min,max,fn,label)=>{ const inp=h('input',{type:'number',min,max,step:1,value:val==null?'':val,'aria-label':label}); inp.addEventListener('input',()=>{ const v=Math.round(toNum(inp.value)); if(v>=min&&v<=max){ fn(v); changed(); } }); return inp; };
+  if(P.mode==='flow'){
+    const from=h('div',{class:'ksadv','data-adv':true},h('p',{class:'note'},'출발지는 1~4곳, 각 출발지에서 이동자가 많은 곳으로 그려요.'));
+    for(const u of SM.unitsOf({...doc.map,level:'sido'},KM.layout({...doc.map,level:'sido'}))){const ck=h('input',{type:'checkbox','aria-label':'출발지 '+u.name});ck.checked=(P.flowFrom||['11']).includes(u.code);ck.addEventListener('change',()=>{const a=new Set(P.flowFrom||['11']);if(ck.checked)a.add(u.code);else a.delete(u.code);if(a.size<1||a.size>4){ck.checked=!ck.checked;toast('출발지는 1~4곳을 골라 주세요.');return;}P.flowFrom=[...a];changed();});from.append(h('label',{class:'ksrow ksck'},ck,u.name));}
+    const width=h('input',{type:'checkbox','aria-label':'이동량에 따라 세 굵기'});width.checked=P.flowWidth===true;width.addEventListener('change',()=>{P.flowWidth=width.checked;changed();});
+    from.append(h('label',{class:'ksrow'},'목적지 상위',num(P.flowN||3,1,10,v=>P.flowN=v,'상위 목적지 수'),'곳'),h('label',{class:'ksrow ksck'},width,'이동량에 따라 세 굵기'));box.append(from,h('p',{class:'note kssrc'},`출처: ${e.src} · ${e.year}년`));return box;
+  }
+  if(P.mode==='dots'){
+    const per=h('input',{type:'number',min:'0.000001',step:'any',value:P.dotValue||'',placeholder:'자동(가장 큰 지역 약 50개)','aria-label':'점 하나의 값'});per.addEventListener('change',()=>{P.dotValue=toNum(per.value)>0?toNum(per.value):null;changed();});box.append(h('label',{class:'ksrow ksadv','data-adv':true},'점 하나',per,e.unit));
+  }
   if(P.mode==='topbottom') box.append(h('label',{class:'ksrow'},h('span',null,'개수'),num(P.n,1,10,v=>{ P.n=v; },'상위·하위 개수'),h('em',null,'개씩')));
   if(P.mode==='cond'){
     box.append(h('label',{class:'ksrow'},h('span',null,'순위'),h('span',{class:'ksrk'},'상위'),num(P.rank,1,300,v=>{ P.rank=v; P.v=null; },'상위 몇 위까지'),h('em',null,'위까지')));
@@ -358,6 +373,8 @@ const OPS={'이상':'>=','초과':'>','이하':'<=','미만':'<'};
 const OPS_KO={'>=':'이상','>':'초과','<=':'이하','<':'미만'};
 const josa=(w,a,b)=>{ const c=String(w).charCodeAt(String(w).length-1)-0xAC00; return c>=0&&c%28?a:b; };
 function modeOf(txt){
+  if(/이동|전출|전입|흐름|유선/.test(txt))return {mode:'flow'};
+  if(/점묘|점\s*하나/.test(txt))return {mode:'dots'};
   /* 기호 방식 낱말: 비례 원·원 크기 → bubble, 막대 → bars, 원그래프·구성(비) → pie */
   if(/비례\s*원|원의?\s*크기|도형/.test(txt)) return {mode:'bubble'};
   if(/막대/.test(txt)) return {mode:'bars'};
@@ -393,6 +410,7 @@ function parseSentence(q){
   const marks=[...text.matchAll(/\(\s*(가|나|다)\s*\)/g)];
   const segs=[]; if(marks.length>=2) marks.forEach((m,k)=>segs.push(text.slice(m.index+m[0].length,k+1<marks.length?marks[k+1].index:undefined)));
   const common=findInds(text); const panels=[]; const unknown=[];
+  if(/이동|전출|전입|흐름|유선/.test(text)&&FLOW&&!common.ids.length)common.ids=['migration'];
   /* 원그래프·막대 말이 있으면 조각(구성) 지표를 먼저 고른다 */
   if(/원\s*그래프|구성비|구성|막대/.test(text)){ const pp=common.ids.filter(isParts); if(pp.length) common.ids=pp; }
   if(segs.length){ segs.slice(0,3).forEach((sg,k)=>{ const f=findInds(sg); const id=f.ids[0]||common.ids[k]||null; if(!id){ unknown.push(sg.trim()); return; }
@@ -401,8 +419,9 @@ function parseSentence(q){
     const cnt=text.match(/([2-3])\s*장|(두|세)\s*장/); if(panels.length===1&&cnt){ const k=cnt[1]?+cnt[1]:(cnt[2]==='두'?2:3); for(let j=1;j<k;j++) panels.push(Object.assign({},panels[0])); } }
   if(!panels.length||unknown.length){ map.level=wantSgg?'sgg':wantSido?'sido':'sgg'; return {err:'어떤 통계인지 알아듣지 못했어요.',suggest:suggest(text),map}; }
   /* 조각 지표는 기호 방식이 기본, 조각 자료가 없는 지표에 원그래프·막대를 요구하면 알려 준다 */
-  for(const P of panels){ if(isClimate(P.key)) P.mode='iso'; else if(isParts(P.key)&&!SYMS.some(m=>m[0]===P.mode)) P.mode='pie'; }
+  for(const P of panels){ if(isClimate(P.key)) P.mode='iso';else if(IND[P.key]?.flow)P.mode='flow'; else if(isParts(P.key)&&P.mode!=='dots'&&!SYMS.some(m=>m[0]===P.mode)) P.mode='pie'; }
   const noParts=panels.find(P=>(P.mode==='pie'||P.mode==='bars')&&!isParts(P.key));
+  if(panels.some(P=>P.mode==='dots'&&!SM.canSum(IND[P.key])))return {err:'점묘도는 인구·면적·생산량처럼 합산 가능한 지표에만 쓸 수 있어요.',suggest:LIST.filter(i=>SM.canSum(IND[i.id])),map};
   if(noParts){ map.level=wantSgg?'sgg':'sido'; return {err:`${IND[noParts.key].ko}${josa(IND[noParts.key].ko,'은','는')} 구성(조각) 자료가 없어 ${noParts.mode==='pie'?'원그래프':'막대'}로 그릴 수 없어요. 구성 자료가 있는 지표나 비례 원을 골라 보세요.`,suggest:LIST.filter(i=>i.parts),map}; }
   const sidoOnly=panels.map(P=>IND[P.key]).filter(e=>e&&e.level==='sido');
   const level=wantSgg?'sgg':wantSido?'sido':(sidoOnly.length?'sido':(sidos.length?'sgg':'sgg'));
@@ -423,7 +442,7 @@ function suggest(text){
 }
 function say(msg,btns){ const p=$('#ksAskMsg'); p.hidden=!msg; p.textContent=msg||''; if(btns&&btns.length){ const row=h('span',{class:'ksbtnrow'}); btns.forEach(b=>row.append(b)); p.append(h('br'),row); } }
 const fmtV=v=>(+v).toLocaleString('en-US');
-function describe(P){ const e=CLIMATE[P.key]||IND[P.key]; const m={iso:'등치선',pie:'원그래프',bars:'막대그래프',bubble:'비례 원',topbottom:`상위·하위 ${P.n}개`,cond:P.rank?`상위 ${P.rank}위까지`:(P.v!=null?`${fmtV(P.v)} ${OPS_KO[P.op||'>=']}인 곳`:'조건 칠하기'),ordinal:`${P.classes}단계(높음↕낮음)`,interval:`${P.classes}단계 구간`}[P.mode]; return `${e?e.ko:P.key} ${m}`; }
+function describe(P){ const e=CLIMATE[P.key]||IND[P.key]; const m={flow:'흐름 화살표',dots:'점묘도',iso:'등치선',pie:'원그래프',bars:'막대그래프',bubble:'비례 원',topbottom:`상위·하위 ${P.n}개`,cond:P.rank?`상위 ${P.rank}위까지`:(P.v!=null?`${fmtV(P.v)} ${OPS_KO[P.op||'>=']}인 곳`:'조건 칠하기'),ordinal:`${P.classes}단계(높음↕낮음)`,interval:`${P.classes}단계 구간`}[P.mode]; return `${e?e.ko:P.key} ${m}`; }
 function runAsk(){
   const q=$('#ksQ').value; const r=parseSentence(q);
   if(r.err){
@@ -433,7 +452,7 @@ function runAsk(){
   doc.map=Object.assign(KM.normalizeMap(r.map),{verPick:true}); if(typeof r.map.scale!=='boolean')delete doc.map.scale; doc.panels=r.panels; climateFoot(); changed(); renderPanels(); syncForm();
   say(`${r.panels.length}장으로 만들었어요: ${r.panels.map((P,i)=>(r.panels.length>1?SM.PANEL_KO[i]+' ':'')+describe(P)).join(' / ')}. 방식과 값은 오른쪽에서 바꿀 수 있어요.`+(r.note?' '+r.note:''));
 }
-const EX=['전국 연평균 기온 등온선','(가) 1월 평균 기온 (나) 8월 평균 기온 등온선','경상남도 시군별 노령화 지수 상위 5개·하위 5개 지역','강원도 시군 고령 인구 비율 상위 3개 하위 3개','전국 시도별 합계 출산율 5단계 높음 낮음','경기도 시군 1인 가구 비율 3단계 구간',
+const EX=['전국 시도 간 인구 이동 흐름','전국 시도 인구 점묘도','전국 연평균 기온 등온선','(가) 1월 평균 기온 (나) 8월 평균 기온 등온선','경상남도 시군별 노령화 지수 상위 5개·하위 5개 지역','강원도 시군 고령 인구 비율 상위 3개 하위 3개','전국 시도별 합계 출산율 5단계 높음 낮음','경기도 시군 1인 가구 비율 3단계 구간',
   '(가) 노령화 지수, (나) 외국인 주민 비율, 경상남도 시군 상위 5개 하위 5개','충청남도 시군 인구 상위 5위까지 칠하기','영남권 시도 산업별 취업자 원그래프','전국 시도 인구 비례 원','호남권 식량 작물 원그래프'];
 (function(){ const box=$('#ksEx'); EX.forEach(q=>box.append(h('button',{class:'ex',type:'button',onclick:()=>{ $('#ksQ').value=q; runAsk(); }},q))); })();
 $('#ksGo').addEventListener('click',runAsk);
