@@ -186,7 +186,7 @@ function itemSVG(doc,it){
     case 'sym': return labelSVG(it.x,it.y);
     case 'leader': { const [sx,sy]=leaderStart(doc,it); let s=`<line x1="${f3(sx)}" y1="${f3(sy)}" x2="${f3(it.tx)}" y2="${f3(it.ty)}" stroke="#000" stroke-width="${f3(lw*0.8)}"/>`;
       if(it.dot) s+=`<circle cx="${f3(it.tx)}" cy="${f3(it.ty)}" r="${f3(Math.max(0.35,lw*2.2))}" fill="#000"/>`; return s+labelSVG(it.x,it.y); }
-    case 'ell': return `<ellipse cx="${f3(it.cx)}" cy="${f3(it.cy)}" rx="${f3(it.rx)}" ry="${f3(it.ry)}" fill="${it.fill==='white'?'#fff':'none'}" stroke="#000" stroke-width="${f3(lw)}"${da(dashOf(it.dash,lw))} stroke-linecap="round"/>`;
+    case 'ell': return `<ellipse cx="${f3(it.cx)}" cy="${f3(it.cy)}" rx="${f3(it.rx)}" ry="${f3(it.ry)}" fill="${it.km==='kstat'?rectFill(it.fill):it.fill==='white'?'#fff':'none'}" stroke="#000" stroke-width="${f3(lw)}"${da(dashOf(it.dash,lw))} stroke-linecap="round"/>`;
     case 'line': return `<line x1="${f3(it.x1)}" y1="${f3(it.y1)}" x2="${f3(it.x2)}" y2="${f3(it.y2)}" stroke="#000" stroke-width="${f3(lw)}"${da(dashOf(it.dash,lw))}/>`;
     case 'arrow': { const ends=arrowEnds(it,lw); let s=`<path d="${ends.d}" fill="none" stroke="#000" stroke-width="${f3(lw)}"${da(dashOf(it.dash,lw))}/>`;
       for(const H of ends.heads) s+=`<path d="M${H.map(p=>f3(p[0])+' '+f3(p[1])).join(' L')} Z" fill="#000"/>`; return s; }
@@ -232,7 +232,7 @@ function drawItems(ctx,doc,k){
       case 'sym': label(it.x,it.y); break;
       case 'leader': { const [sx,sy]=leaderStart(doc,it); ctx.lineWidth=lw*0.8; ctx.beginPath(); ctx.moveTo(sx*k,sy*k); ctx.lineTo(it.tx*k,it.ty*k); ctx.stroke();
         if(it.dot){ ctx.beginPath(); ctx.arc(it.tx*k,it.ty*k,Math.max(0.35,LW(doc,it)*2.2)*k,0,Math.PI*2); ctx.fill(); } label(it.x,it.y); break; }
-      case 'ell': ctx.lineWidth=lw; setDash(dashOf(it.dash,LW(doc,it))); ctx.lineCap='round'; ctx.beginPath(); ctx.ellipse(it.cx*k,it.cy*k,Math.max(0.01,it.rx)*k,Math.max(0.01,it.ry)*k,0,0,Math.PI*2); if(it.fill==='white'){ ctx.fillStyle='#fff'; ctx.fill(); } ctx.stroke(); break;
+      case 'ell': ctx.lineWidth=lw; setDash(dashOf(it.dash,LW(doc,it))); ctx.lineCap='round'; ctx.beginPath(); ctx.ellipse(it.cx*k,it.cy*k,Math.max(0.01,it.rx)*k,Math.max(0.01,it.ry)*k,0,0,Math.PI*2); {const fill=it.km==='kstat'?rectFill(it.fill):it.fill==='white'?'#fff':'none';if(fill!=='none'){ctx.fillStyle=fill;ctx.fill();}} ctx.stroke(); break;
       case 'line': ctx.lineWidth=lw; setDash(dashOf(it.dash,LW(doc,it))); ctx.beginPath(); ctx.moveTo(it.x1*k,it.y1*k); ctx.lineTo(it.x2*k,it.y2*k); ctx.stroke(); break;
       case 'arrow': { const E=arrowEnds(it,LW(doc,it)); ctx.lineWidth=lw; setDash(dashOf(it.dash,LW(doc,it))); ctx.stroke(new Path2D(scalePath(E.d,k))); setDash(null);
         for(const H of E.heads){ ctx.beginPath(); H.forEach((p,i)=>i?ctx.lineTo(p[0]*k,p[1]*k):ctx.moveTo(p[0]*k,p[1]*k)); ctx.closePath(); ctx.fill(); } break; }

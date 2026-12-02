@@ -23,7 +23,7 @@ function lint(texts,g){
   for(let i=0;i<texts.length;i++)for(let j=i+1;j<texts.length;j++){const a=texts[i],b=texts[j];if(overlap(a,b))add('T',a,b);
     else if(Math.abs(a.y+a.h/2-b.y-b.h/2)<Math.min(a.h,b.h)/2){const gap=Math.max(a.x-b.x-b.w,b.x-a.x-a.w);if(gap>=0&&gap<0.3)add('G',a,b);}}
   const legends=g.legends||[],symbols=g.symbols||[];
-  for(let i=0;i<legends.length;i++){const l=legends[i];for(const a of [...texts.filter(t=>!inside(t,l)),...symbols.map(box),...(g.panels||[]),...(g.scale||[]),...(g.boxes||[]),...legends.slice(i+1)])if(overlap(l,a))add('L',l,a);}
+  for(let i=0;i<legends.length;i++){const l=legends[i];const panels=(g.panels||[]).filter(p=>!(l.inside===true&&l.land<=0.005&&inside(l,p)));for(const a of [...texts.filter(t=>!inside(t,l)),...symbols.map(box),...panels,...(g.scale||[]),...(g.boxes||[]),...legends.slice(i+1)])if(overlap(l,a))add('L',l,a);}
   for(let i=0;i<symbols.length;i++)for(let j=i+1;j<symbols.length;j++){const a=symbols[i],b=symbols[j];if(a.kind==='bubble'||b.kind==='bubble')continue;
     if(a.r!=null&&b.r!=null?Math.hypot(a.cx-b.cx,a.cy-b.cy)<a.r+b.r-EPS:overlap(box(a),box(b)))add('S',a,b);}
   const lines=g.leaders||[];

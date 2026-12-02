@@ -53,11 +53,12 @@ function cleanPanel(p){
   if(isClimate(q.key)){
     q.mode='iso'; q.pts=climatePoints(q.key);
     q.step=typeof p.step==='number'&&Number.isFinite(p.step)&&p.step>0?p.step:null;
-    q.label=p.label==='inline'?'inline':'end'; q.isoBounds=p.isoBounds===true; q.isoFill=p.isoFill===true;
+    q.label=p.label==='inline'?'inline':'end'; q.isoBounds=typeof p.isoBounds==='boolean'?p.isoBounds:undefined; q.isoFill=p.isoFill===true; q.isoEdges=p.isoEdges===true;
     q.title=typeof p.title==='string'?p.title.slice(0,20):null;
     return q;
   }
   if(ALL_MODES.some(m=>m[0]===p.mode)) q.mode=p.mode;
+  if(q.mode==='bubble'&&isParts(q.key)&&Array.isArray(p.bubbleParts)){const n=IND[q.key].parts.length;q.bubbleParts=[...new Set(p.bubbleParts.filter(i=>typeof i==='number'&&Number.isInteger(i)&&i>=0&&i<n))].slice(0,3);if(!q.bubbleParts.length)q.bubbleParts=null;}
   if(['outside','inside'].includes(p.place)) q.place=p.place;   /* 자동은 값 없음 */
   if(Array.isArray(p.pick)){ const pk=p.pick.map(String).filter(c=>/^\d{2,5}$/.test(c)).slice(0,300); q.pick=pk.length?pk:null; }
   const n=Math.round(+p.n); if(n>=1&&n<=10) q.n=n;
@@ -83,6 +84,7 @@ function cleanPanel(p){
 function norm(d0){
   if(!d0||d0.app!=='kstat') return freshDoc();
   const d=GG.clean(d0); const x=LG.normalizeDoc(d); if(x.app!=='kstat') return freshDoc();
+  x.legendPos=d.legendPos==='right'?'right':'kice';
   x.map=KM.normalizeMap(d.map);
   x.map.metro=d.map&&d.map.metro==='merge'?'merge':'split';
   if(x.map.area!=='sido'&&!KM.REGIONS.some(R=>R.id===x.map.area)) x.map.area='sk';
@@ -205,7 +207,7 @@ function panelBox(P,i){
   const head=h('div',{class:'kshead'},h('b',null,many?`지도 ${SM.PANEL_KO[i]}`:'지도'),
     e?h('span',{class:'kstag'},climate?'기후 평년값':Array.isArray(e.parts)?'구성 지표':(e.level==='sido'?'시·도 단위':'시·군·구 단위')):null,
     many?h('button',{class:'btn small',type:'button',onclick:()=>{ doc.panels.splice(i,1); climateFoot(); changed(); renderPanels(); syncForm(); }},'삭제'):null);
-  const pick=h('label',{class:'ksrow'},h('span',null,'지표'),indSelect(P,id=>{ P.key=id; P.vals=null; P.breaks=null; P.pick=null; const ie=IND[id];
+  const pick=h('label',{class:'ksrow'},h('span',null,'지표'),indSelect(P,id=>{ P.key=id; P.vals=null; P.breaks=null; P.pick=null; delete P.bubbleParts; const ie=IND[id];
     if(isClimate(id)) Object.assign(P,cleanPanel({key:id}));
     else if(isParts(id)){ delete P.pts; delete P.step; delete P.isoBounds; if(!SYMS.some(m=>m[0]===P.mode)) P.mode='pie'; doc.map.level='sido'; }   /* 조각 지표는 시·도 단위 기호 지도가 기본 */
     else{ if(P.mode==='iso'){ delete P.pts; delete P.step; delete P.isoBounds; P.label=null; } if(P.mode==='iso'||P.mode==='pie'||P.mode==='bars') setMode(P,'topbottom'); if(i===0&&ie&&ie.level==='sido'&&doc.map.level==='sgg') doc.map.level='sido'; }
@@ -223,9 +225,10 @@ function panelBox(P,i){
     box.append(h('label',{class:'ksrow'},h('span',null,'선 간격'),interval,step,h('em',null,e.unit)));
     const position=h('select',{'aria-label':'값 글자 위치'},h('option',{value:'end'},'선 끝'),h('option',{value:'inline'},'선 위')); position.value=P.label;
     position.addEventListener('change',()=>{P.label=position.value;changed();});
-    const bounds=h('input',{type:'checkbox','aria-label':'시·도 경계 표시'}); bounds.checked=P.isoBounds===true; bounds.addEventListener('change',()=>{P.isoBounds=bounds.checked;changed();});
-    const fill=h('input',{type:'checkbox','aria-label':'등치선 사이 회색 채우기'}); fill.checked=P.isoFill===true; fill.addEventListener('change',()=>{P.isoFill=fill.checked;changed();});
-    box.append(h('div',{'data-adv':true},h('label',{class:'ksrow'},h('span',null,'값 글자 위치'),position),h('label',{class:'ksrow'},fill,'등치선 사이 회색 채우기'),h('label',{class:'ksrow'},bounds,'시·도 경계 표시')));
+    const bounds=h('input',{type:'checkbox','aria-label':'시·도 경계 표시'}); bounds.checked=P.isoBounds===true||P.isoFill&&P.isoBounds!==false; bounds.addEventListener('change',()=>{P.isoBounds=bounds.checked;changed();});
+    const fill=h('input',{type:'checkbox','aria-label':'등치선 사이 회색 채우기'}); fill.checked=P.isoFill===true; fill.addEventListener('change',()=>{P.isoFill=fill.checked;changed();renderPanels();});
+    const edges=h('input',{type:'checkbox','aria-label':'띠 경계선 함께 그리기'});edges.checked=P.isoEdges===true;edges.disabled=!P.isoFill;edges.addEventListener('change',()=>{P.isoEdges=edges.checked;changed();});
+    box.append(h('div',{'data-adv':true},h('label',{class:'ksrow'},h('span',null,'값 글자 위치'),position),h('label',{class:'ksrow'},fill,'등치선 사이 회색 채우기'),h('label',{class:'ksrow'},edges,'띠 경계선 함께 그리기'),h('label',{class:'ksrow'},bounds,'시·도 경계 표시')));
     box.append(h('p',{class:'note kssrc'},'출처: 기상청 · '+NORMALS.period+'년 평년값'));
     return box;
   }
@@ -251,6 +254,12 @@ function panelBox(P,i){
     box.append(h('label',{class:'ksrow ksadv','data-adv':true},h('span',null,'경계'),bi));
   }
   if(SYMS.some(m=>m[0]===P.mode)){
+    if(P.mode==='bubble'&&Array.isArray(e.parts)){
+      const summary=h('summary',null,P.bubbleParts?.length?`비례 원 종류 (${P.bubbleParts.length}종)`:'비례 원 종류(합계)');
+      const types=h('details',{'data-adv':true,class:'ksadv'},summary,h('p',{class:'note'},'고르지 않으면 합계, 최대 3종을 따로 그려요.'));
+      e.parts.forEach((name,j)=>{const ck=h('input',{type:'checkbox','aria-label':'비례 원 종류 '+name});ck.checked=!!P.bubbleParts?.includes(j);ck.addEventListener('change',()=>{const a=new Set(P.bubbleParts||[]);if(ck.checked&&a.size>=3){ck.checked=false;toast('종류는 최대 3개까지 고를 수 있어요.');return;}if(ck.checked)a.add(j);else a.delete(j);P.bubbleParts=a.size?[...a].sort((a,b)=>a-b):null;summary.textContent=P.bubbleParts?`비례 원 종류 (${P.bubbleParts.length}종)`:'비례 원 종류(합계)';changed();});types.append(h('label',{class:'ksrow ksck'},ck,name));});
+      box.append(types);
+    }
     if(P.mode==='pie'){ const ps=h('select',{'aria-label':'원그래프 위치'},h('option',{value:''},'자동(8곳 이하면 지도 밖)'),h('option',{value:'outside'},'지도 밖 여백'),h('option',{value:'inside'},'지역 위')); ps.value=P.place||'';
       ps.addEventListener('change',()=>{ P.place=ps.value||null; changed(); }); box.append(h('label',{class:'ksrow ksadv','data-adv':true},h('span',null,'위치'),ps)); }
     const pd=h('details',{class:'ksadv kspickd','data-adv':true},h('summary',null,P.pick?`그릴 지역 고르기 (${P.pick.length}곳)`:'그릴 지역 고르기(전체)'));
@@ -289,6 +298,7 @@ function syncForm(){
   const m=doc.map, one=m.area==='sido'&&(m.sido||[]).length===1;
   $('#ksArea').value=one?'sido:'+m.sido[0]:(KM.REGIONS.some(R=>R.id===m.area)?m.area:'sk');
   $('#ksLevel').value=m.level==='sgg'?'sgg':'sido'; $('#ksScale').checked=m.scale!==false;
+  $('#ksLegendPos').value=doc.legendPos==='right'?'right':'kice';
   $('#ksMetroRow').hidden=m.level!=='sgg'; $('#ksMetro').checked=m.metro!=='merge';
   /* 구 나누기는 시·군·구 단위에서만 의미 있다(시·도일 때는 줄 숨김). 체크=split(기본), 해제=merge */
   const f=doc.foot; $('#ksFootShow').checked=!!f.show; $('#ksVerNote').checked=!!f.verNote; $('#ksNotes').value=(f.notes||[]).join('\n');
@@ -301,6 +311,7 @@ function syncForm(){
 $('#ksArea').addEventListener('change',e=>{ doc.map.units=null; const v=e.target.value; if(v.startsWith('sido:')){ doc.map.area='sido'; doc.map.sido=[v.slice(5)]; } else { doc.map.area=v; doc.map.sido=[]; } changed(); });
 $('#ksLevel').addEventListener('change',e=>{ doc.map.level=e.target.value; doc.map.units=null; changed(); syncForm(); });
 $('#ksScale').addEventListener('change',e=>{ doc.map.scale=e.target.checked; changed(); });
+$('#ksLegendPos').addEventListener('change',e=>{ doc.legendPos=e.target.value==='right'?'right':'kice'; changed(); });
 $('#ksMetro').addEventListener('change',e=>{ doc.map.metro=e.target.checked?'split':'merge'; doc.panels.forEach(P=>{ P.pick=null; }); changed(); renderPanels(); });
 $('#ksFootShow').addEventListener('change',e=>{ doc.foot.show=e.target.checked; changed(); });
 $('#ksVerNote').addEventListener('change',e=>{ doc.foot.verNote=e.target.checked; changed(); });
@@ -397,6 +408,10 @@ function parseSentence(q){
   map.level=level;
   if(wantSgg&&sidoOnly.length){ const alt=Object.assign({},{map:Object.assign({},map,{area:'sk',sido:[],level:'sido'}),panels:panels.map(cleanPanel)});
     return {err:`${sidoOnly[0].ko}${josa(sidoOnly[0].ko,'은','는')} 시·도 단위 자료만 있어서 시·군·구(구) 단위 지도는 만들 수 없어요.`,suggest:suggest(text).filter(i=>i.level==='sgg'),alt,map}; }
+  for(const P of panels)if(P.mode==='bubble'&&isParts(P.key)){
+    const picked=[];IND[P.key].parts.forEach((n,j)=>{const compact=n.replace(/\s/g,'');if(text.replace(/\s/g,'').includes(compact)||/^신재생/.test(compact)&&/신재생/.test(text)||compact==='일반수력'&&/(?:^|[·ㆍ,\s])수력(?=$|[·ㆍ,\s])/.test(text))picked.push(j);});
+    if(picked.length)P.bubbleParts=picked.slice(0,3);
+  }
   return {map,panels:panels.map(cleanPanel),note};
 }
 /* 비슷한 지표 3개(글자가 겹치는 정도) */
