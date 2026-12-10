@@ -25,7 +25,13 @@
 .tool .gch-pick{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:14px;background:var(--c-white);border-radius:var(--r-l);animation:gchIn .18s ease-out}
 .tool .gch-pick[hidden]{display:none}
 .tool .gch-pick>small{color:var(--c-tx-3);font-size:var(--fs-cap)}
-.tool .gch-pick>div{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.tool .gch-pick>div{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,86px);justify-content:center;gap:10px;max-width:100%;width:max-content}
+.tool .gch-pick>div:has(>button:nth-child(4)){grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,86px))}
+.tool .gch-pick>div:has(>button:nth-child(5)){grid-template-columns:repeat(3,minmax(0,86px))}
+.tool .gch-pick>div>button{max-width:100%;min-width:0;overflow-wrap:anywhere}
+.tool .gch-pick>div>button .ic{max-width:100%;height:auto;aspect-ratio:1}
+.tool .gch-c:has(.gch-pick>div>button:nth-child(4)){min-height:270px}
+@media(max-width:760px){.tool .gch-c:has(.gch-pick>div>button:nth-child(4)){min-height:330px}}
 .tool .gch-pick button{all:unset;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:4px;width:86px;padding:8px 4px;border-radius:var(--r-m);cursor:pointer;color:var(--c-tx-2);font-size:var(--fs-cap);font-weight:var(--fw-strong);text-align:center;opacity:0;animation:gchIn .2s ease-out forwards;animation-delay:calc(var(--i)*50ms + 80ms)}
 .tool .gch-pick button:hover,.tool .gch-pick button:focus-visible{background:var(--c-blue-soft);color:var(--c-blue)}
 .tool .gch-pick button .ic{width:52px;height:52px;margin:0;padding:7px;border-radius:16px}

@@ -10,8 +10,8 @@ HUB.def('home',function(ROOT){
     {id:'energy',title:'에너지 비율 누적 막대',q:'브라질, 미국, 중국의 1차 에너지 소비 구조 가로 막대 (2024)',key:'wgenergy-editor-v1'}
   ];
   const starter=document.createElement('details'); starter.className='starter';
-  const sm=document.createElement('summary'); sm.textContent='처음이세요? 예시로 시작하기'; starter.append(sm);
-  const intro=document.createElement('p'); intro.textContent='하나를 누르면 완성된 그림이 나와요. 문장이나 설정을 바꾼 뒤 PNG로 저장해 보세요.'; starter.append(intro);
+  const sm=document.createElement('summary'); sm.textContent='처음이라면?'; starter.append(sm);
+  const intro=document.createElement('p'); intro.textContent='예시를 누르면 완성된 그림을 열어 문장이나 설정을 바꿀 수 있어요.'; starter.append(intro);
   const list=document.createElement('div'); list.className='starter-list'; starter.append(list);
   const msg=document.createElement('p'); msg.setAttribute('role','status'); msg.hidden=true; starter.append(msg);
   let seen=false; try{ seen=localStorage.getItem('gm-starter-seen-v1')==='1'; localStorage.setItem('gm-starter-seen-v1','1'); }catch(e){}
