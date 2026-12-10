@@ -1,11 +1,12 @@
+import {fixFixtures,CLEAN_FORBID} from './item-fixtures-fix.mjs';
 /* 모두 자체 작성한 가상 자료. 기출 원문 없음. */
 const base={stem:'1. 이 자료에 대한 설명으로 옳은 것은? [3점]',data:'가상 지역의 산업을 조사하였다.',bogi:'',options:[{n:1,text:'제조업의 비중이 높다.'},{n:2,text:'농업 종사자의 비중이 낮다.'},{n:3,text:'서비스업 고용이 증가하였다.'},{n:4,text:'생산 시설이 해안에 분포한다.'},{n:5,text:'새로운 교통 시설이 건설되었다.'}],split:true};
 const make=(id,patch,expect=[],answer='')=>({id,model:{...structuredClone(base),...patch},expect,answer});
 const fixtures12=[
- make('legacy-clean-one',{}),
- make('legacy-clean-negative',{stem:'2. 이 자료에 대한 설명으로 옳지 않은 것은? [2점]'}),
- make('legacy-clean-symbols',{stem:'3. (가), (나)에 대한 설명으로 옳은 것은? [3점]',data:'(가) 제조업 지역\n(나) 농업 지역',options:[{n:1,text:'(가)는 제조업 비중이 높다.'},{n:2,text:'(나)는 농업 비중이 높다.'},{n:3,text:'(가)는 해안에 있다.'},{n:4,text:'(나)는 내륙에 있다.'},{n:5,text:'두 지역의 인구가 같다.'}]}),
- make('legacy-clean-combo',{stem:'4. 옳은 것만을 <보기>에서 고른 것은? [3점]',bogi:'ㄱ. 가상 지역은 내륙이다.\nㄴ. 제조업 비중이 높다.\nㄷ. 인구가 증가하였다.\nㄹ. 철도가 건설되었다.',options:['ㄱ, ㄴ','ㄱ, ㄷ','ㄴ, ㄷ','ㄴ, ㄹ','ㄷ, ㄹ'].map((text,i)=>({n:i+1,text}))}),
+ make('legacy-one',{}),
+ make('legacy-negative',{stem:'2. 이 자료에 대한 설명으로 옳지 않은 것은? [2점]'}),
+ make('legacy-symbols',{stem:'3. (가), (나)에 대한 설명으로 옳은 것은? [3점]',data:'(가) 제조업 지역\n(나) 농업 지역',options:[{n:1,text:'(가)는 제조업 비중이 높다.'},{n:2,text:'(나)는 농업 비중이 높다.'},{n:3,text:'(가)는 해안에 있다.'},{n:4,text:'(나)는 내륙에 있다.'},{n:5,text:'두 지역의 인구가 같다.'}]}),
+ make('legacy-combo',{stem:'4. 옳은 것만을 <보기>에서 고른 것은? [3점]',bogi:'ㄱ. 가상 지역은 내륙이다.\nㄴ. 제조업 비중이 높다.\nㄷ. 인구가 증가하였다.\nㄹ. 철도가 건설되었다.',options:['ㄱ, ㄴ','ㄱ, ㄷ','ㄴ, ㄷ','ㄴ, ㄹ','ㄷ, ㄹ'].map((text,i)=>({n:i+1,text}))}),
  make('broken-format',{stem:'5. 가장 옳지 않은 설명을 모두 고르면?',options:[{n:1,text:'내륙에 있다.'},{n:1,text:'해안에 있다.'},{n:3,text:'산업이 발달하였다.'}]},['option-number','all-pick','negative-best','points','stem-end']),
  make('symbol-overlap',{data:'ㄱ 지역의 인구와 ㄴ 지역의 인구를 비교하였다.',bogi:'ㄱ. 인구가 늘었다.\nㄴ. 인구가 줄었다.'},['symbol-overlap']),
  make('symbol-missing',{data:'(가) 지역의 기온',options:[{n:1,text:'(나)는 기온이 높다.'},...base.options.slice(1)]},['symbol-missing']),
@@ -128,8 +129,8 @@ const fixtures15=[
  make15('spacing',{data:'가상 지역의 2020년 산업별 종사자 비중과 온실 가스 배출을 조사하였다.'},['spacing']),
  /* ── 깨끗한 표본 12개: 새 규칙이 하나도 걸리지 않아야 함 ── */
  make15('clean-one',{}),
- make15('clean-negative',{stem:`2. ${S0} 이 지역에 대한 설명으로 옳지 않은 것은? [3점]`}),
- make15('clean-symbols',{stem:'3. 그림은 (가), (나) 지역의 산업 특징을 나타낸 것이다. (가), (나)에 대한 설명으로 옳은 것은? [3점]',data:'(가) 제조업 지역\n(나) 농업 지역',options:opts(['(가)는 제조업 비중이 높다.','(나)는 농업 비중이 높다.','(가)는 해안에 있다.','(나)는 내륙에 위치한다.','두 지역의 인구가 같다.'])}),
+ make15('scenario-negative',{stem:`2. ${S0} 이 지역에 대한 설명으로 옳지 않은 것은? [3점]`}),
+ make15('scenario-symbols',{stem:'3. 그림은 (가), (나) 지역의 산업 특징을 나타낸 것이다. (가), (나)에 대한 설명으로 옳은 것은? [3점]',data:'(가) 제조업 지역\n(나) 농업 지역',options:opts(['(가)는 제조업 비중이 높다.','(나)는 농업 비중이 높다.','(가)는 해안에 있다.','(나)는 내륙에 위치한다.','두 지역의 인구가 같다.'])}),
  make15('clean-combo',{stem:SQ,bogi:B4,options:opts(STD)},[],'3'),
  make15('clean-compare',{stem:'1. 그래프는 (가)~(다) 국가의 1인당 국내 총생산과 도시 인구 비율을 나타낸 것이다. (가)~(다) 국가에 대한 설명으로 옳은 것은? [3점]',data:'2020년 (가)~(다) 국가의 자료이다.',options:opts(['(가)는 (나)보다 도시 인구 비율이 높다.','(나)는 (다)보다 1인당 국내 총생산이 많다.','(다)는 (가)보다 도시 인구 비율이 낮다.','(가)와 (다)는 1인당 국내 총생산이 같다.','(나)는 세 국가 중 도시 인구 비율이 가장 높다.'])},[],'1'),
  make15('clean-combo-gana',{stem:'5. 그림은 (가), (나) 지역의 특징을 나타낸 것이다. (가), (나)에 대한 설명으로 옳은 것만을 <보기>에서 고른 것은? [3점]',data:'(가) 제조업 중심 지역\n(나) 농업 중심 지역',bogi:'ㄱ. (가)는 해안에 있다.\nㄴ. (나)는 농업 비중이 높다.\nㄷ. (가)는 (나)보다 인구가 많다.\nㄹ. (나)는 (가)보다 1인당 소득이 적다.',options:opts(STD)},[],'4'),
@@ -158,4 +159,4 @@ export const sets15=[
   I_ENERGY(4)]),answers:'2 4 1 3',expect:['set-overlap']}
 ];
 
-export const fixtures=[...fixtures12,...fixtures15];
+export const fixtures=[...fixtures12,...fixtures15,...fixFixtures].map(f=>f.id.startsWith('clean')?{...f,forbid:[...CLEAN_FORBID]}:f);
