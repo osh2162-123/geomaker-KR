@@ -967,44 +967,11 @@
 </template>
 <template id="hub-tpl-item">
 <div class="gapp iapp">
-  <header class="top">
-    <div class="brand"><h1>문항 설계</h1><small>성취기준에서 시작해 발문·자료·선지까지</small></div>
-    <nav class="isteps" id="iSteps" aria-label="설계 단계"></nav>
-    <div class="top-actions">
-      <button class="btn" id="iSave" type="button">작업 저장</button>
-      <label class="btn filebtn">작업 불러오기<input type="file" id="iLoad" accept=".json,application/json"></label>
-      <button class="btn" id="iNew" type="button" title="설계를 모두 지우고 새 문항으로">새 문항</button>
-    </div>
-  </header>
-
-  <aside class="pane data ileft" aria-label="설계 단계">
-    <div id="iStep" class="istep"></div>
-    <div class="inav"><button class="btn" id="iPrev" type="button">이전 단계</button><button class="btn primary" id="iNext" type="button">다음 단계</button></div>
-  </aside>
-
-  <main class="desk idesk" aria-label="문항 미리 보기">
-    <div class="desk-bar">
-      <label class="ino">문항 번호 <input type="number" id="iNo" min="1" max="30" value="1"></label>
-      <button class="btn primary" id="iCopy" type="button" title="한글(HWP)·워드에 붙여 넣으면 밑줄도 따라가요">문항 복사</button>
-      <button class="btn" id="iCopyStem" type="button">발문만 복사</button>
-      <button class="btn" id="iCopyFig" type="button" title="불러온 첫 번째 자료 그림을 PNG로 복사(그림마다 복사·저장은 3단계 목록에 있어요)">첫 자료 그림 복사</button>
-      <label class="check"><input type="checkbox" id="iShowAns" checked>정답 표시</label>
-    </div>
-    <div class="iscroll">
-      <article class="ipaper" id="iPaper" aria-label="시험지 모양 미리 보기"></article>
-      <section class="icard" id="iCard" aria-label="설계 카드"></section>
-    </div>
-  </main>
-
-  <aside class="pane opts iside" aria-label="점검과 기출">
-    <div class="sec iside-head">
-      <div class="seg" id="iSideSeg" role="group" aria-label="오른쪽 보기"><button type="button" data-v="check">점검</button><button type="button" data-v="gichul">기출 참고</button></div>
-    </div>
-    <div id="iSideBody" class="iside-body"></div>
-  </aside>
-</div>
-
-</template>
+ <header class="top"><div class="brand"><h1>문항 점검</h1><small>규칙으로 찾은 보조 의견</small></div><div class="top-actions"><button class="btn" id="iSave" type="button">작업 저장</button><label class="btn filebtn">작업 불러오기<input type="file" id="iLoad" accept=".json,application/json"></label><button class="btn" id="iNew" type="button">새 문항</button></div></header>
+ <aside class="pane data ileft" aria-label="문항 넣기"><section class="sec"><h2>문항 넣기</h2><label for="iText">번호·발문·자료·보기·선지</label><textarea id="iText" rows="19" placeholder="문항 전체를 붙여 넣어요. 자료 앞에 [자료]를 적으면 나누기 쉬워요."></textarea><label for="iAnswer">정답 번호 (선택)</label><input id="iAnswer" type="number" min="1" max="5"><p class="sub" id="iNotice" role="status"></p></section><details class="sec"><summary>자료 그림 가져오기</summary><div id="iImports" class="ichips"></div><p class="sub">그림은 이 화면에만 남아요. 기호·범례 글자는 자료 덩이에도 적어 주세요.</p></details></aside>
+ <main class="desk idesk" aria-label="시험지 미리 보기"><div class="desk-bar"><button class="btn" id="iCopy" type="button">문항 복사</button><span id="iSummary" role="status"></span></div><div class="iscroll"><article class="ipaper" id="iPaper"></article><details class="sec"><summary>나누기 수정</summary><p class="sub">발문·자료·보기·선지를 고친 뒤 다른 칸을 누르면 반영돼요.</p><div id="iEdits"></div></details></div></main>
+ <aside class="pane opts iside" aria-label="점검 결과"><div id="iResults"></div><details class="sec" open><summary>사람이 볼 것</summary><div id="iManual" class="imanual"></div></details><p class="sec sub">규칙 근거: 경기도교육청 「2024 평가문항 제작 방법(지리)」. 의미·정답의 최종 판단은 교사가 맡아요.</p></aside>
+</div></template>
 <script src="js/engines/gengine.js"></script>
 <script src="js/engines/eengine.js"></script>
 <script src="js/engines/rengine.js"></script>

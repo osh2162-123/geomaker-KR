@@ -496,61 +496,97 @@ function makeSet(items,right,sameOnly){
 
 /* ───────── 점검 ─────────
    반환: [{lvl:'ok'|'warn'|'err'|'info', msg, rule}] */
-const CLUE_WORDS=['항상','반드시','언제나','누구나','절대'];
-function checks(it,ansInfo){
-  const out=[]; const add=(lvl,msg,rule)=>out.push({lvl,msg,rule:rule||''});
-  const P=stemParts(it); const stm=(it.stmts||[]);
-  /* 1. 설계 */
-  if(!it.std) add('warn','성취기준을 고르지 않았어요.','교육 과정 분석');
-  if(!String(it.eval||'').trim()) add('warn','평가 요소를 적지 않았어요.','평가 요소 선정');
-  else if(/[,·]|및|와\s|과\s/.test(it.eval)&&String(it.eval).length>40) add('info','평가 요소가 둘 이상으로 보이면 하나로 좁혀 주세요.','발문 ⑤ 한 문항, 한 평가 요소');
-  /* 2. 기호 */
-  const fam=new Set(); for(const g of it.groups||[]) for(const l of g.labels||[]){ const k=seqOf(l); if(k) fam.add(k); }
-  for(const s of stm){ const m=String(s.text).match(/[㉠-㉭]/); if(m) fam.add('circ'); }
-  if(['bogi','bogiAny'].includes(it.form)) fam.add('jamo');
-  if(fam.size>=4) add('warn',`기호를 ${fam.size}가지 쓰고 있어요. 세 가지 이하로 줄이기를 권해요.`,'자료: 기호를 네 가지 유형 이상 쓰지 않음');
-  if(fam.has('num')) add('warn','숫자 기호(1, 2…)는 답지 ①~⑤와 헷갈려요. (가)나 ㉮, A를 쓰세요.','자료 ⑫');
-  if((it.groups||[]).some(g=>(g.labels||[]).some(l=>seqOf(l)==='jamo'))&&['bogi','bogiAny'].includes(it.form)) add('err','자료 기호 ㄱ, ㄴ이 <보기> 항목 기호와 겹쳐요.','<보기> ③ 기호 구별');
-  const gana=(it.groups||[]).filter(g=>(g.labels||[]).some(l=>seqOf(l)==='gana')); if(gana.length>=2) add('warn','(가), (나)를 두 묶음에 썼어요. 표 안 항목이라면 ㉮, ㉯로 바꾸기를 권해요.','자료 ⑫');
-  /* 3. 발문 */
-  if(/^다음/.test(P.ind)&&(it.scene==='none')&&['graph','table','map'].includes(it.dk)) add('warn','그림·표·그래프 앞에는 ‘다음’을 쓰지 않아요.','발문 ⑭');
-  if(/위\s*자료|윗\s*그림/.test(P.ind+P.dir)) add('warn','‘위 자료’ 대신 ‘이 자료’, ‘이에 대한’을 써요.','자료 사례');
-  if(/○○|을\/를|이\/가|은\/는/.test(P.ind+P.dir)) add('warn','발문에 채우지 않은 자리(○○, 을/를)가 있어요. 4단계에서 고쳐 써 주세요.','발문');
-  if(/모두\s*고르면/.test(P.dir)) add('err','‘모두 고르면?’은 쓰지 않아요. ‘있는 대로 고른 것은?’으로 바꿔 주세요.','선택지 사례');
-  if(it.form==='neg'&&/가장/.test(P.dir)) add('err','부정형 발문에는 ‘가장’을 쓰지 않아요.','부정형');
-  if(/거리가\s*먼/.test(P.dir)) add('warn','‘거리가 먼’ 대신 ‘옳지 않은’을 권해요.','부정형');
-  if(it.form==='neg') add('ok','부정어 ‘않은’에 밑줄을 그어 내보내요.','부정형');
-  const ents=(it.groups||[]).map(g=>(g.names||[]).filter(Boolean).length).reduce((a,b)=>a+b,0);
-  if(it.condOn!==false&&ents===0&&(it.groups||[]).some(g=>(g.labels||[]).length>=2&&g.cond!==false)&&it.form!=='find') add('info','기호가 무엇을 가리키는지 단서 조항이 필요하면 ‘대상’에 이름을 적어 주세요.','발문 ⑥·⑦ 단서 조항');
-  /* 4. 선택지 */
-  const T=stm.map(s=>String(s.text||'').trim()).filter(Boolean);
-  if(T.some(t=>/○○|이\/가|을\/를|은\/는/.test(t))) add('warn','선택지에 채우지 않은 자리(○○, 이/가)가 있어요.','선택지');
-  for(const s of T){ const w=CLUE_WORDS.find(x=>s.includes(x)); if(w){ add('warn',`‘${w}’ 같은 단정어는 정답·오답의 단서가 돼요: “${s.slice(0,28)}…”`,'선택지 ⑩ 단서어'); break; } }
-  if(T.some(s=>/[^\s]만\s/.test(s)&&/뿐|만이/.test(s))) add('info','‘~만’, ‘~뿐’이 정답 단서가 되지 않는지 봐 주세요.','선택지 ⑩');
-  { const strip=s=>s.replace(/\([가-하]\)|[A-H]|[㉠-㉭]|[ㄱ-ㄹ]|\s/g,''); const seen={}; for(const s of T){ const k=strip(s); if(seen[k]&&seen[k]!==s){ add('warn',`주어(기호)만 바꾼 선택지가 있어요: “${s.slice(0,24)}…”`,'선택지 ⑩ 주어만 바꾸지 않음'); break; } seen[k]=s; } }
-  if(T.length>=3){ const ls=T.map(s=>s.length); const mx=Math.max(...ls), mn=Math.min(...ls); if(mx>mn*1.9&&mx-mn>12) add('info',`선택지 길이 차이가 커요(${mn}~${mx}자). 비슷하게 맞추면 단서가 줄어요.`,'선택지 ⑩ 길이·구성'); }
-  { const ks=stm.map(s=>s.kind||kindOf(s.text)); const sorted=sortStmts(stm).map(s=>s.text); if(stm.length>=3&&sorted.join('|')!==stm.map(s=>s.text).join('|')) add('info','‘단독 → 비교 → 통합’, 기호 순으로 배열하기를 권해요. [순서 정리]를 누르면 바꿔요.','선택지 사례(세계지리)'); void ks; }
-  for(const s of stm) if(s.warn){ add('warn',`값 차이 주의: “${String(s.text).slice(0,26)}…” — ${s.warn}`,'자료 가독성'); }
-  const notes=[...new Set(stm.map(s=>s.note).filter(Boolean))]; for(const n of notes) add('info',n,'단서 조항');
-  /* 5. 답지 */
-  if(!stm.length&&it.form!=='find') add('info','5단계에서 선지를 고르면 답지 구성까지 점검해요.','답지');
-  else if(ansInfo) for(const m of ansInfo.msg||[]) add(/없어요|맞지 않아요|하나여야|하나도/.test(m)?'err':/피하라고|봐 주세요/.test(m)?'info':'warn',m,'답지');
-  if(['bogi','bogiAny'].includes(it.form)){
-    const n=stm.length;
-    if(ansInfo&&ansInfo.opts&&ansInfo.opts.length){ const cnt=new Set(ansInfo.opts.map(o=>o.split(',').length)); if(cnt.size>3) add('warn','답지의 항목 수 유형이 세 가지를 넘어요.','선택지 ⑦');
-      if(it.form==='bogi'&&cnt.size>1) add('err','답지마다 고른 개수가 달라요. 발문을 ‘있는 대로 고른 것은?’으로 바꿔 주세요.','선택지 사례');
-      if(it.form==='bogiAny'&&cnt.size===1) add('warn','답지마다 고른 개수가 같아요. 발문을 ‘고른 것은?’으로 바꿔 주세요.','선택지 사례'); }
-    if(n===4&&it.form==='bogi'&&ansInfo&&ansInfo.ans&&!ansInfo.made) add('ok','기출 표준 답지 묶음을 써요(11회 중 39문항).','기출');
+/* 붙여 넣은 문항: 규칙으로 나누며, 나누지 못하면 발문에 보존한다. */
+function parseText(text){
+  text=String(text||'').replace(/\r\n?/g,'\n').trim();
+  const matches=[...text.matchAll(/[①②③④⑤]/g)];
+  if(!matches.length||!text.slice(0,matches[0].index).includes('?'))return {stem:text,data:'',bogi:'',options:[],split:false};
+  const first=matches.length?matches[0].index:text.length;
+  const lead=text.slice(0,first), bm=/(?:^|\n)[ \t]*(?:<\s*보\s*기\s*>|〈\s*보\s*기\s*〉)/.exec(lead);
+  const before=bm?lead.slice(0,bm.index):lead;
+  const dm=/\n\s*(?:\[자료\]|자료\s*:)/.exec(before);
+  let stem=before, data='';
+  if(dm){ stem=before.slice(0,dm.index); data=before.slice(dm.index).replace(/^\s*(?:\[자료\]|자료\s*:)/,'').trim(); }
+  else { const q=before.indexOf('?'); if(q>=0){ const p=before.slice(q+1).match(/^\s*\[\d+점\]/); const end=q+1+(p?p[0].length:0); stem=before.slice(0,end); data=before.slice(end).trim(); } }
+  return {stem:stem.trim(),data,bogi:bm?lead.slice(bm.index+bm[0].length).trim():'',
+    options:matches.map((m,i)=>({n:CIRC.indexOf(m[0])+1,text:text.slice(m.index+1,i+1<matches.length?matches[i+1].index:text.length).trim()})),
+    split:matches.length>0&&/\?/.test(stem)};
+}
+function joinText(p){ return [p.stem,p.data?'[자료]\n'+p.data:'',p.bogi?'<보기>\n'+p.bogi:'',...(p.options||[]).map(o=>CIRC[o.n-1]+' '+o.text)].filter(Boolean).join('\n'); }
+function labelsIn(text){
+  const found=String(text||'').match(/\([가나다라마바사아자차]\)|[㉠-㉩㉮-㉷ㄱㄴㄷㄹ]|\b[A-L]\b/g)||[];
+  for(const m of String(text||'').matchAll(/(\([가-차]\)|[A-L])\s*[~～∼]\s*(\([가-차]\)|[A-L])/g)){
+    const k=seqOf(m[1]), seq=SEQ[k]||[]; const a=seq.indexOf(m[1]),b=seq.indexOf(m[2]); if(a>=0&&b>a) found.push(...seq.slice(a,b+1));
   }
-  /* 6. 기출과 겹침 */
-  const names=(it.groups||[]).flatMap(g=>g.names||[]).map(s=>String(s).trim()).filter(Boolean);
-  if(names.length>=2&&D){ for(const g of D.gichul){ const o=g.ents.filter(e=>names.includes(e)); if(o.length>=Math.min(3,names.length)&&o.length>=2) add('info',`${g.name} ${g.no}번과 대상이 겹쳐요(${o.join(', ')}). 기출과 지나치게 비슷하지 않은지 봐 주세요.`,'검토: 기존 출제 문항과 유사'); } }
-  /* 7. 자료 */
-  if(it.dk==='map'&&!it.mapIsWorld) add('info','세계·대륙 전도가 아니면 지도에 축척을 넣어요(백지도 편집기 ‘축척 막대’).','자료 제작 유의 사항');
-  if(!String(it.srcNote||'').trim()&&['graph','table'].includes(it.dk)) add('info','자료 연도와 출처(오른쪽 아래)를 확인해 주세요.','자료 ⑮ 출처');
-  if(!out.some(x=>x.lvl==='err'||x.lvl==='warn')) add('ok','자동 점검에서 걸린 것이 없어요. 아래 ‘사람이 볼 것’도 확인해 주세요.','');
+  return [...new Set(found)];
+}
+const CLUE_WORDS=['항상','반드시','언제나','누구나','절대','모든'];
+function checks(p,answer,source){
+  const out=[]; const add=(id,lvl,block,needle,msg)=>out.push({id,lvl,block,needle,msg});
+  const stem=p.stem||'',opts=p.options||[],data=p.data||'',bogi=p.bogi||'';
+  const optText=opts.map(o=>o.text).join('\n'), all=[stem,data,bogi,optText].join('\n');
+  if(!all.trim()) return out;
+  if(!p.split) add('split','info','stem','', '나누기 확인: 발문·자료·보기·선지 경계를 확인해 주세요.');
+  if(!/것은\s*\?/.test(stem)) add('stem-end','warn','stem','', '발문 끝을 “것은?” 꼴로 확인해 주세요.');
+  if(!/\[\s*\d+\s*점\s*\]/.test(stem)) add('points','warn','stem','','배점 표기 [n점] 확인.');
+  if(opts.length!==5||new Set(opts.map(o=>o.n)).size!==5) add('option-number','err','options','','선지 ①~⑤의 빠짐·중복 확인.');
+  if(/모두\s*고르면/.test(stem)) add('all-pick','err','stem','모두','“모두 고르면?”을 “있는 대로 고른 것은?”으로 확인해 주세요.');
+  const neg=stem.match(/옳지\s*않은|않은|아닌|적절하지\s*않은/);
+  if(neg) add('negative','warn','stem',neg[0],'부정어 밑줄 확인.');
+  if(neg&&/가장/.test(stem)) add('negative-best','err','stem','가장','부정 발문과 “가장”이 함께 쓰였어요.');
+  if(/거리가\s*먼/.test(stem)) add('far','warn','stem','거리가','“옳지 않은” 표현을 권해요.');
+  if(!p.split)return out;
+  const dl=labelsIn(data),bl=labelsIn(bogi),ol=labelsIn(optText),sl=labelsIn(stem);
+  const fam=new Set(labelsIn(all).map(seqOf).filter(Boolean));
+  if(fam.size>=4) add('symbol-family','warn','data','','기호 계열이 네 가지 이상이에요.');
+  if(/(?:^|\n)\s*[1-5][.)]\s/.test(data)) add('numeric-symbol','warn','data','','숫자 자료 기호와 답지 번호 구별 확인.');
+  if(bogi&&dl.some(x=>JAMO.includes(x)&&bl.includes(x))) add('symbol-overlap','err','data','','자료와 <보기>의 ㄱ~ㄹ 기호가 겹쳐요.');
+  if((data.match(/\(가\)/g)||[]).length>1&&(data.match(/\(나\)/g)||[]).length>1) add('gana-groups','warn','data','(가)','(가), (나)가 여러 묶음에 쓰였는지 확인해 주세요.');
+  const defined=new Set([...dl,...bl]);
+  if(data||bogi||(source&&source.labels&&source.labels.length)){
+    for(const l of source?.labels||[]) defined.add(l);
+    for(const l of new Set([...sl,...ol])) if(!defined.has(l)) add('symbol-missing','err',ol.includes(l)?'options':'stem',l,`${l}의 자료·보기 짝을 찾지 못했어요.`);
+    for(const l of dl) if(!sl.includes(l)&&!ol.includes(l)) add('symbol-unused','info','data',l,`${l}이 발문·선지에서 쓰이는지 확인해 주세요.`);
+  }
+  const combo=!!bogi&&opts.length>0&&opts.every(o=>/^[ㄱㄴㄷㄹ\s,.·]+$/.test(o.text));
+  if(combo){
+    const sets=opts.map(o=>labelsIn(o.text).filter(x=>JAMO.includes(x))), counts=sets.map(x=>x.length);
+    if(new Set(counts).size>3) add('combo-types','warn','options','','답지 항목 수 유형이 세 가지를 넘어요.');
+    if(new Set(counts).size>1&&!/있는\s*대로/.test(stem)) add('combo-count','err','stem','고른','고른 개수가 달라요. “있는 대로 고른 것은?”인지 확인해 주세요.');
+    const freq=JAMO.slice(0,4).filter(l=>bl.includes(l)).map(l=>sets.filter(s=>s.includes(l)).length);
+    if(freq.length&&Math.max(...freq)-Math.min(...freq)>=3) add('combo-bias','warn','options','','기호 출현 횟수가 치우쳐 정답 단서가 될 수 있어요.');
+    const key=ss=>ss.map(s=>s.slice().sort().join('')).sort().join('|');
+    const pool=[...pickSets('bogi',4,2),...pickSets('bogiAny',4,2),...pickSets('bogiAny',3,2)];
+    if(!pool.some(([s])=>key(s)===key(sets))) add('combo-standard','info','options','','표준 답지 묶음과 다른 구성이에요.');
+  }
+  for(const [block,text] of [['stem',stem],['data',data],['bogi',bogi],['options',optText]]){
+    const blank=text.match(/○○|을\/를|이\/가|은\/는/); if(blank) add('blank','warn',block,blank[0],'채우지 않은 자리 확인.');
+    const jm=/((?:\([가-차]\)|[㉠-㉭㉮-㉻]))(은|는|이|가|을|를|과|와)/g;
+    for(const m of text.matchAll(jm)){const pair={은:'은는',는:'은는',이:'이가',가:'이가',을:'을를',를:'을를',과:'과와',와:'과와'}[m[2]]; if(josa(m[1],pair)!==m[2]) add('josa','warn',block,m[0],`${m[0]}의 조사 확인: ${m[1]+josa(m[1],pair)}.`);}
+    if(/위\s*자료/.test(text)) add('above','warn',block,'위 자료','“이 자료” 표현을 권해요.');
+  }
+  for(const o of opts){
+    const w=CLUE_WORDS.find(w=>o.text.includes(w)); if(w) add('clue','warn','options',w,`${CIRC[o.n-1]} 단정어 “${w}” 확인.`);
+    if(/않[^.?!]*(?:않|아니)|아니[^.?!]*않|없지\s*않/.test(o.text)) add('double-negative','warn','options',o.text,'선지의 이중 부정 확인.');
+  }
+  const strip=s=>s.replace(/\([가-차]\)|[A-L㉠-㉭ㄱㄴㄷㄹ]|\s/g,'');
+  for(let i=0;i<opts.length;i++) if(opts.slice(0,i).some(o=>strip(o.text)===strip(opts[i].text)&&o.text!==opts[i].text)&&strip(opts[i].text).length>4) add('symbol-only','warn','options',opts[i].text,'기호만 바꾼 선지 확인.');
+  if(opts.length>=3){const len=opts.map(o=>o.text.length); if(Math.max(...len)>Math.min(...len)*1.9&&Math.max(...len)-Math.min(...len)>12) add('length','info','options','','선지 길이 차이가 커요.');}
+  for(const [a,b] of [['오스트레일리아','호주'],['튀르키예','터키'],['타이완','대만']]) if(all.includes(a)&&all.includes(b)) add('place','warn','data','','같은 지명의 표기가 둘 이상이에요: '+a+' / '+b+'.');
+  if(/\d(?:m|km|mm|℃)\b/.test(all)&&/\d\s+(?:m|km|mm|℃)\b/.test(all)) add('unit-space','warn','data','','단위 띄어쓰기가 섞여 있어요.');
+  if(answer!==''&&answer!=null){
+    const n=Number(answer); if(!Number.isInteger(n)||n<1||n>5||!opts.some(o=>o.n===n)) add('answer-range','err','options','','정답 번호가 답지 범위 밖이에요.');
+    else add('answer-position','info','options',opts.find(o=>o.n===n).text,`입력한 정답: ${CIRC[n-1]}. 의미와 유일성은 사람이 확인해 주세요.`);
+    if(combo&&source?.truthLabels){ const expected=source.truthLabels.slice().sort().join(''); const chosen=opts.find(o=>o.n===n); if(chosen&&labelsIn(chosen.text).filter(x=>JAMO.includes(x)).sort().join('')!==expected) add('answer-combo','err','options',chosen.text,'입력한 정답 조합이 자료 판정과 달라 보여요.'); }
+  }
+  const candidates=source?.climate?climateStmts(source.climate):source?.table?tableStmts(source.table):[];
+  if(candidates.length){
+    const norm=s=>s.replace(/\s|[.,]/g,''); const judged=opts.map(o=>{const c=candidates.find(c=>norm(c.text)===norm(o.text)); if(c) add('value','info','options',o.text,`${CIRC[o.n-1]} ${c.truth?'참':'거짓'} 후보: ${c.why}.`); return c;});
+    if(answer!==''&&answer!=null&&judged.every(Boolean)&&!combo){const right=judged.map((c,i)=>(neg?!c.truth:c.truth)?opts[i].n:0).filter(Boolean); if(right.length!==1||right[0]!==+answer) add('answer-value','err','options','','자료 값 판정과 입력한 정답이 달라 보여요.');}
+  }
   return out;
 }
+
 /* 사람이 볼 것(경기도 문서 검토 관점에서 추림) */
 const MANUAL=[
   ['scope','교육과정 범위 안의 내용이고, 교과서에 실린 개념인가?'],
@@ -601,6 +637,6 @@ return {setData,setKice,get data(){ return D; },get hasKice(){ return !!(K&&K.it
   josa,batchim,W,SEQ,SEQ_NAME,seqOf,seqIdx,orderLabels,rangeOf,seqList,condSentence,
   SCENES,DKINDS,FORMS,formOf,indirectStem,directStem,stemParts,stemText,
   koppen,KNAME,GNAME,noonAlt,dayLen,climateStmts,tableStmts,CM,
-  kindOf,KIND_ORDER,sortStmts,answerSet,checks,MANUAL,
+  kindOf,KIND_ORDER,sortStmts,answerSet,checks,parseText,joinText,labelsIn,MANUAL,
   gichulBy,stats,kiceOf,related,ACTS,goalOf,itemText,esc,underlineNeg,CIRC,JAMO,STU};
 })();
