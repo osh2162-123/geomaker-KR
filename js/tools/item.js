@@ -14,7 +14,24 @@ function migrate(d){
  return {app:'item',v:2,text:q.text,answer:q.ans||'',manual:d.manual||{},source:{climate:d.climate,table:d.table,labels:(d.groups||[]).flatMap(g=>g.labels||[]),truthLabels:['bogi','bogiAny'].includes(d.form)?d.stmts.flatMap((s,i)=>s.truth===true?[IT.JAMO[i]]:[]):undefined}};
 }
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){notice('이 기기에 저장하지 못했어요.');}}
-function model(){return state.parts||IT.parseText(state.text);}
+function setItems(){return IT.parseSet(state.text);}
+function answers(){return String(state.answer).trim().split(/[\s,]+/).filter(Boolean);}
+function activeIndex(items){return Math.min(Math.max(0,Number(state.selected)||0),Math.max(0,items.length-1));}
+function model(){const items=setItems();return items.length?(state.setParts?.[activeIndex(items)]||items[activeIndex(items)].parts):state.parts||IT.parseText(state.text);}
+function documentText(){const items=setItems();if(!items.length)return state.text;let text=state.text;for(let i=items.length-1;i>=0;i--)if(state.setParts?.[i])text=text.slice(0,items[i].start)+IT.joinText(state.setParts[i])+'\n\n'+text.slice(items[i].end);return text;}
+function renderSet(items){
+ const box=$('#iSet');box.textContent='';box.hidden=!items.length;
+ const input=$('#iAnswer');input.placeholder=items.length?'3 1 4 2 5':'1~5';input.setAttribute('aria-label',items.length?'문항 순서대로 정답 번호 목록':'정답 번호');
+ if(!items.length)return;
+ const ans=answers(),models=items.map((it,i)=>({...it,parts:state.setParts?.[i]||it.parts}));
+ const checked=IT.checkSet(models,ans);box.append(el('h3',null,`시험지 ${items.length}문항`));
+ box.append(el('p','sub',IT.CIRC.map((c,i)=>`${c} ${checked.distribution[i]}`).join(' · ')));
+ for(const r of checked.results){const row=el('p',r.lvl,r.msg);row.append(el('small','result-source',' · '+r.src));box.append(row);}
+ const nav=el('div','ichips');models.forEach((it,i)=>{const hits=IT.checks(it.parts,ans[i]||'',null),b=el('button','btn small',`${it.no}번 · 확인 필요 ${hits.filter(r=>r.lvl==='err').length} · 권장 ${hits.filter(r=>r.lvl==='warn').length}`);b.type='button';b.setAttribute('aria-pressed',String(i===activeIndex(items)));b.addEventListener('click',()=>{state.selected=i;save();sync();});nav.append(b);});box.append(nav);
+ if(String(state.answer).trim()&&ans.length!==items.length)notice(`정답 ${ans.length}개 · 문항 ${items.length}개. 개수를 맞춰 주세요.`);
+ else if(ans.some(a=>! /^[1-5]$/.test(a)))notice('정답 번호는 1~5로 적어요.');
+ else notice('');
+}
 function marked(parent,text,block){
  const hits=results.filter(r=>r.block===block&&r.needle&&text.includes(r.needle));
  const marks=[];
@@ -24,7 +41,7 @@ function marked(parent,text,block){
  parent.append(document.createTextNode(text.slice(pos)));
 }
 function render(){
- const p=model();results=IT.checks(p,state.answer,state.source);
+ const items=setItems(),p=model();results=IT.checks(p,items.length?answers()[activeIndex(items)]||'':state.answer,items.length?null:state.source);renderSet(items);
  const paper=$('#iPaper');paper.textContent='';
  for(const [key,name] of [['stem','발문'],['data','자료'],['bogi','보기'],['options','선지']]){
    const section=el('section','paper-block');section.id='i-block-'+key;
@@ -38,16 +55,19 @@ function render(){
  for(const [key,name] of [['stem','발문'],['data','자료'],['bogi','보기'],['options','선지']]){
    const lab=el('label',null,name),ta=el('textarea');ta.rows=key==='options'?6:3;ta.setAttribute('aria-label',name+' 수정');
    ta.value=key==='options'?p.options.map(o=>IT.CIRC[o.n-1]+' '+o.text).join('\n'):p[key];
-   ta.addEventListener('change',()=>{const next=structuredClone(p);if(key==='options')next.options=IT.parseText('선지로 옳은 것은? [3점]\n'+ta.value).options;else next[key]=ta.value;state.parts=next;state.text=IT.joinText(next);if(state.source)delete state.source.truthLabels;state.manual={};$('#iText').value=state.text;save();sync();});
+   ta.addEventListener('change',()=>{const next=structuredClone(p);if(key==='options')next.options=IT.parseText('선지로 옳은 것은? [3점]\n'+ta.value).options;else next[key]=ta.value;
+     if(items.length){const i=activeIndex(items);state.setParts={...state.setParts,[i]:next};}else{state.parts=next;state.text=IT.joinText(next);}
+     if(state.source)delete state.source.truthLabels;state.manual={};$('#iText').value=state.text;save();sync();});
    lab.append(ta);edits.append(lab);
  }
  const box=$('#iResults');box.textContent='';
  for(const [lvl,title] of [['err','확인 필요'],['warn','권장'],['info','참고']]){
    const list=results.filter(r=>r.lvl===lvl);const sec=el('section','result-group '+lvl);sec.append(el('h3',null,title+' '+list.length));
-   for(const r of list){const b=el('button','result-link',String(results.indexOf(r)+1)+'. '+r.msg);b.type='button';b.addEventListener('click',()=>{const e=$('#i-hit-'+results.indexOf(r))||$('#i-block-'+r.block);e?.scrollIntoView({block:'center',behavior:'smooth'});e?.setAttribute('tabindex','-1');e?.focus({preventScroll:true});});sec.append(b);}
+   for(const r of list){const b=el('button','result-link',String(results.indexOf(r)+1)+'. '+r.msg);b.type='button';b.append(el('small','result-source',' · '+r.src));b.addEventListener('click',()=>{const e=$('#i-hit-'+results.indexOf(r))||$('#i-block-'+r.block);e?.scrollIntoView({block:'center',behavior:'smooth'});e?.setAttribute('tabindex','-1');e?.focus({preventScroll:true});});sec.append(b);}
    box.append(sec);
  }
- $('#iSummary').textContent=state.text.trim()?`확인 필요 ${results.filter(r=>r.lvl==='err').length} · 권장 ${results.filter(r=>r.lvl==='warn').length}`:'문항 전체를 왼쪽에 붙여 넣어요.';
+ box.append(el('p','source-key','근거: 경기 = 경기도교육청 「2024 평가문항 제작 방법(지리)」 쪽, 정 = 정대현 「평가 문항의 제작 원리와 실제」 장-번호'));
+ $('#iSummary').textContent=state.text.trim()?`${items.length?items[activeIndex(items)].no+'번 · ':''}확인 필요 ${results.filter(r=>r.lvl==='err').length} · 권장 ${results.filter(r=>r.lvl==='warn').length}`:'문항 전체를 왼쪽에 붙여 넣어요.';
 }
 function sync(){ $('#iText').value=state.text;$('#iAnswer').value=state.answer;for(const c of ROOT.querySelectorAll('[data-manual]'))c.checked=!!state.manual[c.dataset.manual];render();}
 function load(d){try{const next=migrate(d);if(!next)return false;state=next;figs=[];sync();save();notice(d.v===2?'문항을 열었어요.':'이전 설계를 점검 문항으로 열었어요.');return true;}catch(e){state={app:'item',v:2,text:'',answer:'',manual:{},source:null};figs=[];sync();notice('이전 설계를 나누지 못했어요. 문항 글을 붙여 넣어 주세요.');return false;}}
@@ -70,10 +90,10 @@ async function pull(id){
  }catch(e){notice('그림을 가져오지 못했어요. 해당 탭의 그림을 확인해 주세요.');}
 }
 const imports=$('#iImports');for(const [id,name]of tools){const b=el('button','btn small',name);b.type='button';b.addEventListener('click',()=>pull(id));imports.append(b);}
-const manual=$('#iManual');for(const [id,text]of IT.MANUAL){const l=el('label'),c=el('input');c.type='checkbox';c.dataset.manual=id;c.addEventListener('change',()=>{state.manual[id]=c.checked;save();});l.append(c,text);manual.append(l);}
-$('#iText').addEventListener('input',()=>{state.text=$('#iText').value;delete state.parts;state.manual={};if(state.source)delete state.source.truthLabels;save();render();for(const c of ROOT.querySelectorAll('[data-manual]'))c.checked=false;});
+const manual=$('#iManual');let manualGroup='';for(const [id,text,group,src]of IT.MANUAL){if(group!==manualGroup){manual.append(el('h3',null,group));manualGroup=group;}const l=el('label'),c=el('input');c.type='checkbox';c.dataset.manual=id;c.addEventListener('change',()=>{state.manual[id]=c.checked;save();});const span=el('span',null,text);span.append(el('small','result-source',' · '+src));l.append(c,span);manual.append(l);}
+$('#iText').addEventListener('input',()=>{state.text=$('#iText').value;delete state.parts;delete state.setParts;state.selected=0;state.manual={};if(state.source)delete state.source.truthLabels;save();render();for(const c of ROOT.querySelectorAll('[data-manual]'))c.checked=false;});
 $('#iAnswer').addEventListener('input',()=>{state.answer=$('#iAnswer').value;save();render();});
-$('#iCopy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(state.text);notice('문항을 복사했어요.');}catch(e){notice('복사하지 못했어요. 왼쪽 글을 선택해 복사해 주세요.');}});
+$('#iCopy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(documentText());notice('문항을 복사했어요.');}catch(e){notice('복사하지 못했어요. 왼쪽 글을 선택해 복사해 주세요.');}});
 $('#iSave').addEventListener('click',()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));a.download='문항점검.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);});
 $('#iLoad').addEventListener('change',async e=>{try{const f=e.target.files[0];if(f&&!load(JSON.parse(await f.text())))notice('문항 작업 파일을 확인해 주세요.');}catch(err){notice('작업 파일을 읽지 못했어요.');}e.target.value='';});
 $('#iNew').addEventListener('click',()=>{if(!state.text||confirm('지금 문항을 지울까요?'))load({app:'item',v:2,text:'',answer:'',manual:{},source:null});});

@@ -49,3 +49,5 @@
 .t-item .hit-number{font:10px var(--font-ui);color:#8c211a;padding-left:2px}.t-item .iscroll>details{width:100%}
 @media(max-width:1180px){.t-item{height:auto}.t-item .gapp{grid-template-columns:minmax(0,360px) minmax(0,1fr);grid-template-rows:auto minmax(500px,calc(100vh - 120px)) auto;height:auto;min-height:100%}.t-item .iside{grid-column:1/-1;overflow:visible}.t-item .idesk{grid-column:2;grid-row:2;min-height:520px}.t-item .iside{grid-row:3}}
 @media(max-width:760px){.t-item .gapp{display:flex;flex-direction:column;height:auto;padding:0 14px 14px}.t-item .pane{overflow:visible}.t-item .idesk{min-height:350px}.t-item .ipaper{padding:18px 16px;font-size:14px}.t-item .top{gap:10px}}
+
+.t-item .result-source,.t-item .source-key{font-size:11px;color:var(--muted);font-weight:400}.t-item .source-key{padding:10px 14px;margin:0;overflow-wrap:anywhere}.t-item #iSet h3,.t-item #iManual h3{font-size:13px;margin:8px 0 2px}.t-item #iSet p{margin:4px 0}.t-item #iSet .btn{white-space:normal;text-align:left}.t-item #iSet [aria-pressed="true"]{border-color:var(--omr);font-weight:700}.t-item #iAnswer{width:100%;max-width:280px}
