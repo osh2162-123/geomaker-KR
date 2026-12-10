@@ -42,4 +42,4 @@
  {id:'k07a',standards:[],subject:'korea',unit:'k07',shape:'지역 비교 지도',thinking:'자료 연결',scene:'답사 기록',desc:'자연환경·산업·인구 조건을 연결해 지역 차이를 설명한다.',tool:'kmap'},
  {id:'k07b',standards:[],subject:'korea',unit:'k07',shape:'접경 지역 지도',thinking:'관점 비교',scene:'학생 토론',desc:'보전·교류 관점에 따라 달라지는 공간 이용 주장을 비교한다.',tool:'kmap'}
 ]};
-(window.GMVER=window.GMVER||{})["ideas"]="c89cb4a981";
+(window.GMVER=window.GMVER||{})["ideas"]="5aa4d3edd8";

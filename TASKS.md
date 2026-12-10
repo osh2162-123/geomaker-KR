@@ -5,9 +5,9 @@ PLAN.md의 목표를 작은 작업으로 나눈다. 수행 담당은 위에서�
 ## 디자인 개선 14차 — feat/design-12
 
 - [x] P1~P4: 짧은 선지 한 줄·범례 밀착/상단/가로 제방·41카드 기준 검토와 코드별 빈도.
-- [ ] 격자100회·점검12표본·side14 그림.
-- [ ] README/guide 최종화·전체 회귀·stamp·커밋·--check0.
-- [ ] 승인된 main 병합·병합 후 --check0·push·Pages/공개 Chrome 검증·보고.
+- [x] 격자100회·점검12표본·side14 그림.
+- [x] README/guide 최종화·전체 회귀(통계212·그래프53·3도구 동일, 콘솔/키/새 요청0)·stamp·커밋·--check0.
+- 사용자 승인 배포 순서: main 병합→stamp --check0 확인→push→Pages·공개 Chrome 확인. 최종 해시·공개 확인은 저장소 밖 보고_14차.md에 기록한다.
 
 ## 디자인 개선 13차 — feat/design-12
 
