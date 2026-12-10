@@ -192,6 +192,7 @@ function kindOf(d){
   if(d.app==='kmap') return 'kmap';
   if(d.app==='kstat') return 'kstat';
   if(d.app==='item') return 'item';
+  if(d.app==='idea') return 'idea';
   if(Array.isArray(d.stations)) return 'climate';
   const m=d.doc||d; if(m&&m.view&&m.frame&&Array.isArray(m.items)) return 'mapedit';
   return null;

@@ -42,7 +42,7 @@ HUB.def('home',function(ROOT){
         if(!ok) throw new Error('그림');
         document.querySelector('#hub-tool-'+s.id+' .gch-skip')?.click();
         window.dispatchEvent(new Event('resize'));
-        msg.textContent='예시 그림을 만들었어요. 문장을 바꾸거나 PNG로 저장해 보세요.';
+        msg.textContent='예시 그림을 만들었어요. 문장 수정·PNG 저장이 가능해요.';
         starter.open=false;
       }catch(e){
         console.warn('시작 예시를 만들지 못했어요.',e);
@@ -75,7 +75,7 @@ HUB.def('home',function(ROOT){
       const tab=document.getElementById('hub-tab-'+id); if(!tab) continue;
       const s=st[id]; const li=document.createElement('li'); const b=document.createElement('button'); b.type='button'; b.dataset.go=id;
       const nm=document.createElement('b'); nm.textContent=tab.getAttribute('aria-label')||tab.textContent; b.append(nm);
-      const sm=document.createElement('small'); sm.textContent=s?('기호 '+s.n+'개'+(s.chg?' · 문항에 넣은 뒤 바뀜':(s.linked?' · 문항에 연결됨':' · 문항 설계에 넘길 수 있어요'))):'열려 있어요'; b.append(sm);
+      const sm=document.createElement('small'); sm.textContent=s?('기호 '+s.n+'개'+(s.chg?' · 문항에 넣은 뒤 바뀜':(s.linked?' · 문항에 연결됨':' · 문항 점검으로'))):'열려 있어요'; b.append(sm);
       if(s&&s.chg) b.classList.add('chg'); li.append(b); ul.append(li);
     }
     sec.hidden=!ul.children.length;
