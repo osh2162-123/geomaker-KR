@@ -69,5 +69,8 @@
 .t-home .bc .ic{width:60px;height:60px;min-height:60px;flex:none;padding:9px;border-radius:18px;margin-bottom:6px}
 .t-home .home-foot{margin-top:12px}
 @media (max-width:760px){.t-home .bento{grid-auto-rows:minmax(140px,auto)}}
-/* 카드가 7개가 되어도 두 줄에 들어오게, 넓은 화면에서는 한 줄에 4개(통계 지도 추가) */
-@media (min-width:761px){.t-home .bento{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+.t-home .item-strip{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:12px;padding:10px 14px;border:1px solid var(--c-blue-line);border-radius:var(--r-m);font-size:var(--fs-cap)}
+.t-home .item-strip button{border:0;background:var(--c-blue-soft);color:var(--c-blue);padding:5px 12px;border-radius:var(--r-s);font:inherit;cursor:pointer}
+.t-home .bc-pick div{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+@media(min-width:761px) and (max-height:800px){.t-home .home{padding-top:14px}.t-home .bento{grid-auto-rows:140px}.t-home .starter{padding:8px 14px}.t-home .starter>p{margin:7px 0}}
