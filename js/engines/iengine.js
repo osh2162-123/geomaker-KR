@@ -1,11 +1,465 @@
 /* 문항 설계 엔진: 성취기준·기출 태그 조회, 발문 조립, 기후 자료로 선지 참·거짓 판정, 답지 구성, 문항 점검
-   규칙 출처: 경기도교육청 「2024 평가문항 제작 방법(지리)」(발문·자료·<보기>·선택지 작성 원리, 검토 관점)
+   규칙 출처: 경기도교육청 「2024 평가문항 제작 방법(지리)」·정대현 「평가 문항의 제작 원리와 실제」
    기출 수치: 2024~2027학년도 6월·9월 모의평가와 수능 세계지리 11회 220문항 */
 const IT=(function(){
 'use strict';
 let D=null, K=null;
 function setData(d){ D=d; }
 function setKice(k){ K=k; }
+/* 15차 판정식: 문항 점검과 시험지 점검이 함께 사용한다. */
+const RX={
+ whiteOnly:/^\s*$/,
+ sentences:/(?<!\d)\.|\.(?!\d)|\?/,
+ startNext:/^다음/,
+ guideSentence:/(?:것이다|이다|보여\s*준다|나타낸다)\./,
+ jamo:/[ㄱ-ㅎ]/g,
+ hangul:/[가-힣]/,
+ anyCount:/있는\s*대로/,
+ reason:/이유|원인/,
+ intent:/목적|의도/,
+ comma:/,/g,
+ symbols:/\([가-차]\)|[A-L㉠-㉭㉮-㉻ㄱ-ㅎ]/g,
+ white:/\s+/,
+ dot:/\.$/,
+ lastWord:/\S+$/,
+ newline:/\r\n?/g,
+ points:/[\[〔]\s*\d+(?:\.\d+)?\s*점\s*[\]〕]/,
+ pointValue:/[\[〔]\s*(\d+(?:\.\d+)?)\s*점\s*[\]〕]/,
+ far:/거리가\s*먼|가깝지\s*않은|깊지\s*않은|관계가\s*적은/,
+ numeric:/(?:^|\n)\s*(?:[1-5][.)]|\([1-5]\))\s/,
+ question:/(?:무엇인가|인가|는가|니)\s*\?\s*$/,
+ negWord:/틀린|잘못된|옳지 못한|하지 못한|맞지 않는|바르지 않은/,
+ posWord:/적합한|적당한|적정한|올바른/,
+ nextFigure:/다음\s*(?:의\s*)?(?:그림|그래프|표|지도|도표|사진)(?=$|[^가-힣]|(?:은|는|이|가|을|를|의|에|와|과)(?![가-힣]))/,
+ nextAmong:/다음\s*중(?![가-힣])/,
+ subjective:/가장\s*중요한|직접적인\s*관련|관련이\s*(?:있는|깊은)\s*것/,
+ color:/(?:빨간|파란|초록|노란|붉은|푸른|녹|주황|보라)\s*색(?=$|[^가-힣]|(?:으로|을|은|는|이|과)(?![가-힣]))|색(?:으로|을)\s*(?:칠|표시)/,
+ colorContext:/칠|표시|범례|나타내|구분/,
+ stat:/\d[\d,.]*\s*(?:%|명|만|천|억|톤|t|kWh|km²|㎢|달러|원|℃|mm)/,
+ year:/(?<!\d)(?:19|20)\d{2}(?!\d|\s*(?:명|만|천|억|톤|t|kWh|km²|㎢|달러|원|℃|mm))/, quote:/["']/,
+ coordinate:/\d+(?:\.\d+)?\s*[°˚]\s*\d+(?:\.\d+)?\s*['′]/g,
+ date:/(?<!\d)\d{4}-\d{1,2}-\d{1,2}(?:일)?(?!\d)/g,
+ bullet:/^\s*[-•▪]\s/m,
+ range:/\d{2,4}\s*-\s*\d{2,4}\s*(?:년|월|일|%|m|km|℃|mm|명)/,
+ subjectiveData:/아름다운|멋진|훌륭한/,
+ bogi:/^\s*([ㄱ-ㅎ])\s*[.)]\s*(.*)$/gm,
+ combo:/^[ㄱㄴㄷㄹㅁ\s,.·]+$/,
+ number:/^([+−-]?\d[\d,]*(?:\.\d+)?)\s*(?:~\s*[+−-]?\d[\d,]*(?:\.\d+)?)?\s*(?:%|‰|℃|°C|km²|㎢|kWh|km|mm|cm|m|명|만|천|억|톤|t|달러|원|년|월|일|점)?$/,
+ qSpace:/\S\s+\?/,
+ purpose:/(위해|위하여|하도록|하려고|려고)\.?$/,
+ cause:/때문이다\.?$/, infer:/것이다\.?$/,
+ ending:/다\.?$/, conditionStart:/\(\s*단\s*,/g,
+ leadingSpace:/^\s*/,
+ selectionWord:/옳지\s*않은|적절하지\s*않은|옳지\s*못한|하지\s*못한|맞지\s*않는|바르지\s*않은|틀린|잘못된|아닌|않은|옳은|적절한|알맞은|타당한|올바른|적합한|적당한|적정한/g,
+ selectionLead:/(?:설명|내용|진술|특징|이유|목적|원인)(?:으로|로)/g,
+ answer:/^[1-5]$/,
+ symbolWithParticle:/(?:\([가-차]\)|[A-L㉠-㉭㉮-㉻ㄱ-ㅎ])(?:으로|보다|에서|까지|부터|에게|은|는|이|가|을|를|에|의|로|와|과|도|만)?/g,
+ phraseParticle:/^(?:(?:으로|보다|에서|까지|부터|에게|은|는|이|가|을|를|에|의|로|와|과|도|만)\s*)+$/,
+ itemNumber:/^\s*\d{1,2}\.\s/,
+ head:/^(\d{1,2})\.\s/gm,
+ neg:/않은|아닌|틀린|잘못된|옳지 못한|하지 못한|맞지 않는|바르지 않은/,
+ words:/[가-힣]{2,}/g,
+ particle:/(?:으로|에서|까지|보다|부터|에게|은|는|이|가|을|를|에|의|로|와|과|도|만)$/,
+ spacingTail:/^(?:(?:으로|에서|까지|보다|부터|에게|은|는|이|가|을|를|에|의|로|와|과|도|만)(?![가-힣])|(?![가-힣]))/,
+};
+const STOP=new Set('것 설명 옳은 옳지 않은 적절한 가장 자료 다음 지역 국가 대한 나타낸 이다 있다 없다 높다 낮다 많다 적다 크다 작다 보기 고른 그래프 지도 그림 표 이에 이를 위해 모식도 어느 것이다 보여 준다 나타낸다 정리한 내용 특징'.split(' '));
+function contentWords(text){return [...new Set((String(text).match(RX.words)||[]).map(w=>w.replace(RX.particle,'')).filter(w=>w.length>=2&&!STOP.has(w)))];}
+const NEW_RULES={
+  "stem-question": [
+    "warn",
+    "완전한 의문문이에요. “~것은?” 꼴을 권해요.",
+    "정 I-1, 경기 24쪽 ①"
+  ],
+  "neg-word": [
+    "warn",
+    "부정 발문은 “옳지 않은/적절하지 않은”으로.",
+    "경기 31쪽, 정 I-13·VIII-3"
+  ],
+  "pos-word": [
+    "warn",
+    "긍정 발문 어휘는 옳은·적절한·알맞은·타당한.",
+    "경기 33쪽"
+  ],
+  "pos-barun": [
+    "info",
+    "사실 판단에는 “옳은/적절한”이 더 맞아요.",
+    "정 VIII-3 컨설팅"
+  ],
+  "next-figure": [
+    "warn",
+    "그림·그래프·표·지도는 “다음” 없이 “그래프는 …”으로.",
+    "경기 26쪽, 정 I-9·I-10"
+  ],
+  "next-among": [
+    "info",
+    "“다음 중”은 가급적 빼요.",
+    "경기 26쪽"
+  ],
+  "pts-space": [
+    "info",
+    "물음표 뒤 한 칸 띄우고 배점.",
+    "경기 30쪽"
+  ],
+  "subjective": [
+    "info",
+    "판단 기준이 주관적일 수 있어요. 정답 시비 확인.",
+    "정 VIII-10"
+  ],
+  "long-stem": [
+    "info",
+    "발문은 간접 발문 하나와 직접 발문 하나로 간결하게.",
+    "경기 24쪽 ⑧⑨, 정 I-3"
+  ],
+  "indirect-missing": [
+    "info",
+    "자료가 무엇인지 발문에 먼저 알려요(예: 그래프는 …을 나타낸 것이다.).",
+    "경기 36쪽 ⑬, 정 IV-3"
+  ],
+  "stem-echo": [
+    "info",
+    "발문·자료의 낱말 “X”가 정답 선지에만 있어요. 단서인지 확인.",
+    "정 VI-4·VIII-9, 경기 55쪽"
+  ],
+  "repeat-phrase": [
+    "info",
+    "선지마다 되풀이되는 “X”는 발문으로 옮길 수 있어요.",
+    "정 I-5, 경기 24쪽 ④"
+  ],
+  "reason-match": [
+    "warn",
+    "발문이 묻는 것(이유/목적)과 선지 끝이 맞지 않아요.",
+    "정 VI-1·VI-2(hwp 1643줄)"
+  ],
+  "infer-end": [
+    "info",
+    "“추론”을 묻는다면 선지 끝을 “~ㄹ 것이다.”로.",
+    "정 VI-1(hwp 1643줄)"
+  ],
+  "color-word": [
+    "warn",
+    "흑백 인쇄에서 색 구분이 어려워요. 무늬·기호로.",
+    "경기 74쪽(수정 사례 2)"
+  ],
+  "year-missing": [
+    "info",
+    "자료 연도를 적어요.",
+    "경기 71쪽 4)"
+  ],
+  "quote-straight": [
+    "warn",
+    "따옴표는 “ ”, ‘ ’로.",
+    "경기 36쪽 ⑰, 경기 125쪽"
+  ],
+  "bullet": [
+    "info",
+    "고르지 않는 나열은 ◦로.",
+    "경기 36쪽 ⑧"
+  ],
+  "range-dash": [
+    "warn",
+    "범위는 물결표(~)로.",
+    "경기 127쪽(문장 부호)"
+  ],
+  "subjective-data": [
+    "info",
+    "주관적 표현이 평가 대상으로 읽힐 수 있어요.",
+    "경기 69쪽"
+  ],
+  "bogi-order": [
+    "err",
+    "<보기> 기호 순서 확인(ㄱ, ㄴ, ㄷ …).",
+    "정 III-1, 경기 43쪽 ④"
+  ],
+  "bogi-count": [
+    "info",
+    "<보기> 항목은 보통 3~4개.",
+    "경기 46쪽"
+  ],
+  "bogi-length": [
+    "info",
+    "논리 순서가 없다면 짧은 것부터.",
+    "정 III-2, 경기 42쪽"
+  ],
+  "combo-all": [
+    "err",
+    "“X”는 판단하지 않아도 되는 항목이에요.",
+    "정 VIII-6"
+  ],
+  "combo-order": [
+    "info",
+    "선지는 개수가 적은 것부터, ㄱ~ㄹ 순으로.",
+    "정 VI-5, hwp 1691~1693줄"
+  ],
+  "combo-any-equal": [
+    "warn",
+    "고르는 개수가 같으면 “있는 대로”를 빼요.",
+    "경기 32쪽"
+  ],
+  "num-order": [
+    "info",
+    "수는 작은 것부터.",
+    "경기 47쪽 ⑤"
+  ],
+  "concept-order": [
+    "info",
+    "개념 선지는 길이 순 또는 가나다순.",
+    "경기 47쪽 ③, 정 VIII-10"
+  ],
+  "concept-only": [
+    "info",
+    "개념만 고르는 단답형이에요. 자료 해석형으로 바꿀 수 있는지.",
+    "정 VIII-1"
+  ],
+  "ending-mix": [
+    "info",
+    "선지 끝 꼴(문장/명사)을 맞춰요.",
+    "경기 55쪽"
+  ],
+  "near-dup": [
+    "info",
+    "②와 ④가 낱말 하나만 달라요. 단서인지 확인.",
+    "경기 47쪽 ⑩, 정 VI-4"
+  ],
+  "answer-long": [
+    "info",
+    "정답 선지만 유독 길어요.",
+    "경기 47쪽 ⑩, 경기 56쪽 기타⑥"
+  ],
+  "q-space": [
+    "warn",
+    "물음표는 앞말에 붙여 써요.",
+    "경기 125쪽"
+  ],
+  "spacing": [
+    "warn",
+    "“인구밀도” → “인구 밀도”.",
+    "경기 129쪽"
+  ]
+};
+const SPACING=[
+  {
+    "right": "고도차",
+    "wrong": "고도 차",
+    "kind": "join"
+  },
+  {
+    "right": "온실가스",
+    "wrong": "온실 가스",
+    "kind": "join"
+  },
+  {
+    "right": "천연가스",
+    "wrong": "천연 가스",
+    "kind": "join"
+  },
+  {
+    "right": "지하자원",
+    "wrong": "지하 자원",
+    "kind": "join"
+  },
+  {
+    "right": "자연환경",
+    "wrong": "자연 환경",
+    "kind": "join"
+  },
+  {
+    "right": "문화유산",
+    "wrong": "문화 유산",
+    "kind": "join"
+  },
+  {
+    "right": "총인구",
+    "wrong": "총 인구",
+    "kind": "join"
+  },
+  {
+    "right": "배기가스",
+    "wrong": "배기 가스",
+    "kind": "join"
+  },
+  {
+    "right": "전통문화",
+    "wrong": "전통 문화",
+    "kind": "join"
+  },
+  {
+    "right": "외래문화",
+    "wrong": "외래 문화",
+    "kind": "join"
+  },
+  {
+    "right": "풍수지리설",
+    "wrong": "풍수 지리설",
+    "kind": "join"
+  },
+  {
+    "right": "평년값",
+    "wrong": "평년 값",
+    "kind": "join"
+  },
+  {
+    "right": "예측값",
+    "wrong": "예측 값",
+    "kind": "join"
+  },
+  {
+    "right": "땅속",
+    "wrong": "땅 속",
+    "kind": "join"
+  },
+  {
+    "right": "물속",
+    "wrong": "물 속",
+    "kind": "join"
+  },
+  {
+    "right": "바닷속",
+    "wrong": "바닷 속",
+    "kind": "join"
+  },
+  {
+    "right": "인구 밀도",
+    "wrong": "인구밀도",
+    "kind": "split"
+  },
+  {
+    "right": "해발 고도",
+    "wrong": "해발고도",
+    "kind": "split"
+  },
+  {
+    "right": "세계 도시",
+    "wrong": "세계도시",
+    "kind": "split"
+  },
+  {
+    "right": "장마 전선",
+    "wrong": "장마전선",
+    "kind": "split"
+  },
+  {
+    "right": "정체 전선",
+    "wrong": "정체전선",
+    "kind": "split"
+  },
+  {
+    "right": "미세 먼지",
+    "wrong": "미세먼지",
+    "kind": "split"
+  },
+  {
+    "right": "관개 농업",
+    "wrong": "관개농업",
+    "kind": "split"
+  },
+  {
+    "right": "시설 재배",
+    "wrong": "시설재배",
+    "kind": "split"
+  },
+  {
+    "right": "침식 작용",
+    "wrong": "침식작용",
+    "kind": "split"
+  },
+  {
+    "right": "퇴적 작용",
+    "wrong": "퇴적작용",
+    "kind": "split"
+  },
+  {
+    "right": "화산 활동",
+    "wrong": "화산활동",
+    "kind": "split"
+  },
+  {
+    "right": "국내 총생산",
+    "wrong": "국내총생산",
+    "kind": "split"
+  },
+  {
+    "right": "노령화 지수",
+    "wrong": "노령화지수",
+    "kind": "split"
+  },
+  {
+    "right": "경제 성장률",
+    "wrong": "경제성장률",
+    "kind": "split"
+  },
+  {
+    "right": "생물 다양성",
+    "wrong": "생물다양성",
+    "kind": "split"
+  },
+  {
+    "right": "재생 에너지",
+    "wrong": "재생에너지",
+    "kind": "split"
+  },
+  {
+    "right": "태양 에너지",
+    "wrong": "태양에너지",
+    "kind": "split"
+  },
+  {
+    "right": "이산화 탄소",
+    "wrong": "이산화탄소",
+    "kind": "split"
+  },
+  {
+    "right": "부가 가치",
+    "wrong": "부가가치",
+    "kind": "split"
+  },
+  {
+    "right": "고부가 가치",
+    "wrong": "고부가가치",
+    "kind": "split"
+  },
+  {
+    "right": "국제 연합",
+    "wrong": "국제연합",
+    "kind": "split"
+  },
+  {
+    "right": "인공 지능",
+    "wrong": "인공지능",
+    "kind": "split"
+  },
+  {
+    "right": "구조 조정",
+    "wrong": "구조조정",
+    "kind": "split"
+  },
+  {
+    "right": "물가 수준",
+    "wrong": "물가수준",
+    "kind": "split"
+  },
+  {
+    "right": "가축 전염병",
+    "wrong": "가축전염병",
+    "kind": "split"
+  },
+  {
+    "right": "신석기 시대",
+    "wrong": "신석기시대",
+    "kind": "split"
+  },
+  {
+    "right": "일제 강점기",
+    "wrong": "일제강점기",
+    "kind": "split"
+  },
+  {
+    "right": "화학 제품",
+    "wrong": "화학제품",
+    "kind": "split"
+  }
+];
+const SOURCES={points:'경기 24쪽 ②, 정 I-11',far:'경기 31쪽',clue:'정 VI-4, VIII-7',place:'경기 129~135쪽', 'numeric-symbol':'정 IV-2', 'stem-end':'경기 24쪽 ①', 'all-pick':'경기 32쪽',negative:'경기 31쪽','negative-best':'경기 31쪽',josa:'경기 125쪽',above:'경기 26쪽',length:'경기 47쪽 ⑩','combo-count':'경기 32쪽','symbol-overlap':'정 IV-2'};
+
 const fin=Number.isFinite;
 const sum=a=>a.reduce((s,x)=>s+x,0), avg=a=>sum(a)/a.length;
 
@@ -497,6 +951,39 @@ function makeSet(items,right,sameOnly){
 /* ───────── 점검 ─────────
    반환: [{lvl:'ok'|'warn'|'err'|'info', msg, rule}] */
 /* 붙여 넣은 문항: 규칙으로 나누며, 나누지 못하면 발문에 보존한다. */
+function conditionSpans(text){
+  const spans=[];
+  for(const m of String(text).matchAll(RX.conditionStart)){
+    if(spans.some(s=>m.index<s.end))continue;
+    let depth=0,end=m.index;
+    for(;end<text.length;end++){if(text[end]==='(')depth++;else if(text[end]===')'&&--depth===0){end++;break;}}
+    spans.push({start:m.index,end});
+  }
+  return spans;
+}
+function withoutConditions(text){let s=String(text||'');for(const p of conditionSpans(s).reverse())s=s.slice(0,p.start)+s.slice(p.end);return s;}
+function pointOf(stem){const m=withoutConditions(stem).match(RX.pointValue);return m?Number(m[1]):null;}
+function stemEnd(text){
+  let end=text.indexOf('?')+1;if(!end)return text.length;
+  const spans=conditionSpans(text);
+  while(true){const next=end+(text.slice(end).match(RX.leadingSpace)?.[0].length||0),cond=spans.find(p=>p.start===next);
+    if(cond){end=cond.end;continue;}const pts=text.slice(next).match(RX.points);if(pts?.index===0)end=next+pts[0].length;break;}
+  return end;
+}
+function selection(stem){
+  const text=withoutConditions(stem).replace(RX.points,''),q=text.lastIndexOf('?');
+  const asked=q<0?text:text.slice(0,q),sentence=asked.split(RX.sentences).at(-1)||'';
+  const lead=[...sentence.matchAll(RX.selectionLead)].at(-1),phrase=lead?sentence.slice(lead.index+lead[0].length):sentence;
+  const word=[...phrase.matchAll(RX.selectionWord)].at(-1);
+  return {negative:!!word&&RX.neg.test(word[0]),needle:word?.[0]||'',phrase};
+}
+/* 쉼표는 빈 자리도 보존한다. 공백 목록은 문항 수가 맞아야 배정한다. */
+function parseAnswers(input,count){
+  const raw=String(input??'').trim(),comma=raw.includes(','),tokens=raw?(comma?raw.split(',').map(s=>s.trim()):raw.split(RX.white)):[];
+  const countMismatch=!!raw&&tokens.length!==count,invalid=tokens.map((v,i)=>v&&!RX.answer.test(v)?i+1:0).filter(Boolean);
+  const values=Array.from({length:count},(_,i)=>!comma&&countMismatch?'':RX.answer.test(tokens[i]||'')?String(tokens[i]):'');
+  return {values,count:tokens.length,countMismatch,invalid,missing:raw?values.flatMap((v,i)=>v?[]:[i+1]):[],entered:!!raw};
+}
 function parseText(text){
   text=String(text||'').replace(/\r\n?/g,'\n').trim();
   const matches=[...text.matchAll(/[①②③④⑤]/g)];
@@ -507,7 +994,7 @@ function parseText(text){
   const dm=/\n\s*(?:\[자료\]|자료\s*:)/.exec(before);
   let stem=before, data='';
   if(dm){ stem=before.slice(0,dm.index); data=before.slice(dm.index).replace(/^\s*(?:\[자료\]|자료\s*:)/,'').trim(); }
-  else { const q=before.indexOf('?'); if(q>=0){ const p=before.slice(q+1).match(/^\s*\[\d+점\]/); const end=q+1+(p?p[0].length:0); stem=before.slice(0,end); data=before.slice(end).trim(); } }
+  else { const end=stemEnd(before);stem=before.slice(0,end);data=before.slice(end).trim(); }
   return {stem:stem.trim(),data,bogi:bm?lead.slice(bm.index+bm[0].length).trim():'',
     options:matches.map((m,i)=>({n:CIRC.indexOf(m[0])+1,text:text.slice(m.index+1,i+1<matches.length?matches[i+1].index:text.length).trim()})),
     split:matches.length>0&&/\?/.test(stem)};
@@ -520,26 +1007,124 @@ function labelsIn(text){
   }
   return [...new Set(found)];
 }
-const CLUE_WORDS=['항상','반드시','언제나','누구나','절대','모든'];
+const CLUE_WORDS=['항상','반드시','언제나','누구나','절대','모든','모두','결코','전혀','오직','무조건'];
+/* 같은 문구·근거를 화면과 표본에서 공유한다. */
+function extraChecks(p,answer,add){
+  const stem=p.stem||'',data=p.data||'',bogi=p.bogi||'',opts=p.options||[];
+  const texts=opts.map(o=>o.text.trim()),all=[stem,data,bogi,...texts].join('\n');
+  const emit=(id,block='stem',needle='',msg)=>{const [lvl,text,src]=NEW_RULES[id];add(id,lvl,block,needle,msg||text,src);};
+  const bare=withoutConditions(stem).replace(RX.itemNumber,'').replace(RX.points,'').trim();
+  for(const [id,rx] of [['stem-question',RX.question],['neg-word',RX.negWord],['pos-word',RX.posWord],['next-figure',RX.nextFigure],['next-among',RX.nextAmong],['subjective',RX.subjective]]){
+    const m=(id==='neg-word'?selection(stem).phrase:bare).match(rx);if(m)emit(id,'stem',m[0]);
+  }
+  if(stem.includes('바르게')&&!stem.includes('배열')&&!stem.includes('연결'))emit('pos-barun','stem','바르게');
+  const point=stem.match(RX.points);if(point){const before=stem.slice(0,point.index),q=before.lastIndexOf('?');if(q>=0){const gap=before.slice(q+1);if(RX.whiteOnly.test(gap)&&gap!==' ')emit('pts-space');}}
+  if(bare.split(RX.sentences).filter(s=>s.trim()).length>=3)emit('long-stem');
+  if(data.trim()&&!RX.startNext.test(bare)&&!RX.guideSentence.test(bare.split('?')[0]))emit('indirect-missing');
+  for(const [block,text] of [['stem',stem],['data',data]]){const m=text.match(RX.color);if(m&&RX.colorContext.test(text))emit('color-word',block,m[0]);}
+  if(RX.stat.test(data)&&!RX.year.test(stem+'\n'+data))emit('year-missing','data');
+  for(const [block,text] of [['stem',stem],['data',data],['bogi',bogi],['options',texts.join('\n')]]){
+    for(const [id,rx,checked] of [['quote-straight',RX.quote,text.replace(RX.coordinate,'')],['range-dash',RX.range,text.replace(RX.date,'')],['q-space',RX.qSpace,text]]){const m=checked.match(rx);if(m)emit(id,block,m[0]);}
+  }
+  if(RX.bullet.test(data))emit('bullet','data');
+  if(RX.subjectiveData.test(data))emit('subjective-data','data',data.match(RX.subjectiveData)[0]);
+  for(const {wrong,right} of SPACING){
+    for(const [block,text] of [['stem',stem],['data',data],['bogi',bogi],['options',texts.join('\n')]]){
+      let at=text.indexOf(wrong),found=false;
+      while(at>=0){if(!RX.hangul.test(text[at-1]||'')&&RX.spacingTail.test(text.slice(at+wrong.length))){found=true;break;}at=text.indexOf(wrong,at+1);}
+      if(found){emit('spacing',block,wrong,`“${wrong}” → “${right}”.`);break;}
+    }
+  }
+  if(!p.split)return;
+  const combo=!!bogi&&texts.length>0&&texts.every(t=>RX.combo.test(t));
+  const entries=[...bogi.matchAll(RX.bogi)];
+  if(entries.length){
+    if(entries.some((e,i)=>e[1]!=='ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ'[i]))emit('bogi-order','bogi');
+    if(entries.some((e,i)=>i&&e[2].length<entries[i-1][2].length-4))emit('bogi-length','bogi');
+  }
+  if(combo){
+    const sets=texts.map(t=>[...new Set(t.match(RX.jamo)||[])]),counts=sets.map(s=>s.length);
+    if(entries.length<3||entries.length>4)emit('bogi-count','bogi');
+    for(const e of entries){const n=sets.filter(s=>s.includes(e[1])).length;if(n===0||n===5)emit('combo-all','bogi',e[1],`“${e[1]}”는 판단하지 않아도 되는 항목이에요.`);}
+    const keys=sets.map(s=>s.slice().sort().join(''));
+    if(keys.some((k,i)=>i&&(counts[i]<counts[i-1]||counts[i]===counts[i-1]&&k<keys[i-1])))emit('combo-order','options');
+    if(RX.anyCount.test(stem)&&new Set(counts).size===1)emit('combo-any-equal','stem','있는 대로');
+  }
+  if(texts.length!==5)return;
+  if((RX.reason.test(stem)&&texts.filter(t=>RX.purpose.test(t)).length>=3)||(RX.intent.test(stem)&&texts.filter(t=>RX.cause.test(t)).length>=3))emit('reason-match','options');
+  if(stem.includes('추론')&&texts.filter(t=>!RX.infer.test(t)).length>=3)emit('infer-end','options');
+  const numeric=texts.every(t=>RX.number.test(t));
+  if(numeric){const nums=texts.map(t=>parseFloat(t.replace(RX.comma,'').replace('−','-')));if(nums.every(Number.isFinite)&&nums.some((n,i)=>i&&n<nums[i-1]))emit('num-order','options');}
+  const concept=!combo&&!numeric&&texts.every(t=>t.length<=12&&!t.endsWith('다.'));
+  if(concept){
+    const lengths=texts.map(t=>t.length),up=lengths.every((n,i)=>!i||n>=lengths[i-1]),down=lengths.every((n,i)=>!i||n<=lengths[i-1]);
+    if(!up&&!down&&!texts.every((t,i)=>!i||texts[i-1].localeCompare(t,'ko')<=0))emit('concept-order','options');
+    if(!data.trim()&&!bogi.trim())emit('concept-only','options');
+  }
+  const endings=texts.filter(t=>RX.ending.test(t)).length;if(!combo&&endings>0&&endings<5)emit('ending-mix','options');
+  const stripped=texts.map(t=>t.replace(RX.symbols,'').trim());
+  if(!combo&&!numeric){
+    const tokens=stripped.map(t=>t.split(RX.white));
+    for(let i=0;i<5;i++)for(let j=i+1;j<5;j++)if(tokens[i].length>=2&&!texts[i].includes('보다')&&!texts[j].includes('보다')&&tokens[i].length===tokens[j].length&&tokens[i].filter((w,k)=>w!==tokens[j][k]).length===1)emit('near-dup','options',texts[j],`${CIRC[opts[i].n-1]}와 ${CIRC[opts[j].n-1]}가 낱말 하나만 달라요. 단서인지 확인.`);
+    const phrases=texts.map(t=>t.replace(RX.symbolWithParticle,'').trim());
+    let prefix=phrases[0];while(prefix&&!phrases.every(t=>t.startsWith(prefix)))prefix=prefix.slice(0,-1);
+    prefix=prefix.replace(RX.lastWord,'').trimEnd();
+    let suffix=phrases[0].replace(RX.dot,'');const ends=phrases.map(t=>t.replace(RX.dot,''));while(suffix&&!ends.every(t=>t.endsWith(suffix)))suffix=suffix.slice(1);
+    const x=[prefix.length>=4?prefix:'',suffix.length>=6?suffix:''].find(x=>x&&!RX.phraseParticle.test(x)&&texts.every(t=>t.includes(x)));
+    if(x)emit('repeat-phrase','options',x,`선지마다 되풀이되는 “${x}”는 발문으로 옮길 수 있어요.`);
+  }
+  const selected=RX.answer.test(String(answer))?opts.find(o=>o.n===Number(answer)):null;
+  if(selected){
+    const others=opts.filter(o=>o!==selected),max=Math.max(...others.map(o=>o.text.length));
+    if(!combo&&selected.text.length>max*1.3)emit('answer-long','options',selected.text);
+    const words=contentWords(stem+'\n'+data),right=new Set(contentWords(selected.text)),other=new Set(contentWords(others.map(o=>o.text).join(' ')));
+    const x=words.find(w=>right.has(w)&&!other.has(w));if(x)emit('stem-echo','options',x,`발문·자료의 낱말 “${x}”가 정답 선지에만 있어요. 단서인지 확인.`);
+  }
+}
+/* 각 머리 뒤 다음 머리 전까지 물음표가 있는 문항만 시험지로 나눈다. */
+function parseSet(text){
+  text=String(text||'').replace(RX.newline,'\n');const heads=[...text.matchAll(RX.head)];
+  const valid=heads.filter((m,i)=>text.slice(m.index,heads[i+1]?.index??text.length).includes('?'));
+  const items=valid.map((m,i)=>({no:Number(m[1]),start:m.index,end:valid[i+1]?.index??text.length}));
+  return items.length>=2?items.map(m=>({...m,text:text.slice(m.start,m.end).trim(),parts:parseText(text.slice(m.start,m.end))})):[];
+}
+function checkSet(items,answers=[]){
+  const parts=items.map(x=>x.parts||x),out=[],src='경기 53~56쪽, 정 I-21';
+  const add=(id,lvl,msg,source=src)=>out.push({id,lvl,block:'stem',needle:'',msg,src:source});
+  const valid=answers.map((v,i)=>({v:RX.answer.test(String(v))?Number(v):null,i})).filter(x=>x.i<parts.length&&x.v!==null);
+  const distribution=CIRC.map((_,i)=>valid.filter(x=>x.v===i+1).length);
+  if(valid.length>=5&&(distribution.some(n=>n/valid.length>.4)||valid.some((x,i)=>i>=2&&x.i===valid[i-1].i+1&&x.i===valid[i-2].i+2&&x.v===valid[i-1].v&&x.v===valid[i-2].v)))add('set-answer-bias','warn','정답 위치가 한쪽에 몰려 있어요.','앱 기준(40%·3연속), 정 VI-6');
+  const negative=parts.filter(p=>selection(p.stem).negative).length;
+  if(parts.length&&negative/parts.length>.2)add('set-neg-ratio','warn','부정 발문이 20%를 넘어요.','정 I-21(가급적 20% 이하)');
+  const combos=parts.filter(p=>p.bogi&&p.options.length&&p.options.every(o=>RX.combo.test(o.text))).length;
+  add('set-combo-ratio','info',`합답형 ${combos}/${parts.length}.`);
+  const words=parts.map(p=>new Set(contentWords([p.stem,...p.options.map(o=>o.text)].join(' '))));
+  for(let i=0;i<parts.length;i++)for(let j=i+1;j<parts.length;j++){const shared=[...words[i]].filter(w=>words[j].has(w));if(shared.length>=3)add('set-overlap','info',`${items[i].no??i+1}번과 ${items[j].no??j+1}번의 소재가 겹쳐 보여요: ${shared.join(', ')}(간섭 확인).`);}
+  const scores=parts.map(p=>pointOf(p.stem)),missingPoints=scores.filter(p=>p===null).length;
+  const points=Math.round(scores.reduce((n,p)=>n+(p??0),0)*100)/100;
+  add('set-points','info',missingPoints===parts.length?`배점 표시 없음 ${missingPoints}문항`:`표시된 배점 합계 ${points}점 · 미표기 ${missingPoints}문항`);
+  return {results:out,distribution,points,missingPoints,negative,combos};
+}
 function checks(p,answer,source){
-  const out=[]; const add=(id,lvl,block,needle,msg)=>out.push({id,lvl,block,needle,msg});
+  const out=[]; const add=(id,lvl,block,needle,msg,src=SOURCES[id]||'경기 56쪽')=>out.push({id,lvl,block,needle,msg,src});
   const stem=p.stem||'',opts=p.options||[],data=p.data||'',bogi=p.bogi||'';
   const optText=opts.map(o=>o.text).join('\n'), all=[stem,data,bogi,optText].join('\n');
   if(!all.trim()) return out;
   if(!p.split) add('split','info','stem','', '나누기 확인: 발문·자료·보기·선지 경계를 확인해 주세요.');
   if(!/것은\s*\?/.test(stem)) add('stem-end','warn','stem','', '발문 끝을 “것은?” 꼴로 확인해 주세요.');
-  if(!/\[\s*\d+\s*점\s*\]/.test(stem)) add('points','warn','stem','','배점 표기 [n점] 확인.');
+  if(pointOf(stem)===null) add('points','info','stem','','배점 표시 없음(2점 문항이면 그대로).');
   if(opts.length!==5||new Set(opts.map(o=>o.n)).size!==5) add('option-number','err','options','','선지 ①~⑤의 빠짐·중복 확인.');
   if(/모두\s*고르면/.test(stem)) add('all-pick','err','stem','모두','“모두 고르면?”을 “있는 대로 고른 것은?”으로 확인해 주세요.');
-  const neg=stem.match(/옳지\s*않은|않은|아닌|적절하지\s*않은/);
-  if(neg) add('negative','warn','stem',neg[0],'부정어 밑줄 확인.');
-  if(neg&&/가장/.test(stem)) add('negative-best','err','stem','가장','부정 발문과 “가장”이 함께 쓰였어요.');
-  if(/거리가\s*먼/.test(stem)) add('far','warn','stem','거리가','“옳지 않은” 표현을 권해요.');
+  const direct=selection(stem),neg=direct.negative;
+  if(neg) add('negative','warn','stem',direct.needle,'부정어 밑줄 확인.');
+  if(neg&&/가장/.test(direct.phrase)) add('negative-best','err','stem','가장','부정 발문과 “가장”이 함께 쓰였어요.');
+  if(RX.far.test(direct.phrase)) add('far','warn','stem',direct.phrase.match(RX.far)[0],'경계가 흐린 부정 표현이에요. “옳지 않은”을 권해요.');
+  extraChecks(p,answer,add);
   if(!p.split)return out;
   const dl=labelsIn(data),bl=labelsIn(bogi),ol=labelsIn(optText),sl=labelsIn(stem);
   const fam=new Set(labelsIn(all).map(seqOf).filter(Boolean));
   if(fam.size>=4) add('symbol-family','warn','data','','기호 계열이 네 가지 이상이에요.');
-  if(/(?:^|\n)\s*[1-5][.)]\s/.test(data)) add('numeric-symbol','warn','data','','숫자 자료 기호와 답지 번호 구별 확인.');
+  if(RX.numeric.test(data)) add('numeric-symbol','warn','data','','숫자 자료 기호와 답지 번호 구별 확인.');
   if(bogi&&dl.some(x=>JAMO.includes(x)&&bl.includes(x))) add('symbol-overlap','err','data','','자료와 <보기>의 ㄱ~ㄹ 기호가 겹쳐요.');
   if((data.match(/\(가\)/g)||[]).length>1&&(data.match(/\(나\)/g)||[]).length>1) add('gana-groups','warn','data','(가)','(가), (나)가 여러 묶음에 쓰였는지 확인해 주세요.');
   const defined=new Set([...dl,...bl]);
@@ -572,32 +1157,137 @@ function checks(p,answer,source){
   const strip=s=>s.replace(/\([가-차]\)|[A-L㉠-㉭ㄱㄴㄷㄹ]|\s/g,'');
   for(let i=0;i<opts.length;i++) if(opts.slice(0,i).some(o=>strip(o.text)===strip(opts[i].text)&&o.text!==opts[i].text)&&strip(opts[i].text).length>4) add('symbol-only','warn','options',opts[i].text,'기호만 바꾼 선지 확인.');
   if(opts.length>=3){const len=opts.map(o=>o.text.length); if(Math.max(...len)>Math.min(...len)*1.9&&Math.max(...len)-Math.min(...len)>12) add('length','info','options','','선지 길이 차이가 커요.');}
-  for(const [a,b] of [['오스트레일리아','호주'],['튀르키예','터키'],['타이완','대만']]) if(all.includes(a)&&all.includes(b)) add('place','warn','data','','같은 지명의 표기가 둘 이상이에요: '+a+' / '+b+'.');
+  for(const [a,b] of [['오스트레일리아','호주'],['튀르키예','터키'],['타이완','대만'],['에스파냐','스페인'],['미얀마','버마'],['네덜란드','홀랜드'],['스리랑카','실론'],['조지아','그루지야'],['벨라루스','벨로루시']]) if((a==='조지아'?all.replaceAll('조지아주',''):all).includes(a)&&all.includes(b)) add('place','warn','data','','같은 지명의 표기가 둘 이상이에요: '+a+' / '+b+'.');
   if(/\d(?:m|km|mm|℃)\b/.test(all)&&/\d\s+(?:m|km|mm|℃)\b/.test(all)) add('unit-space','warn','data','','단위 띄어쓰기가 섞여 있어요.');
   if(answer!==''&&answer!=null){
-    const n=Number(answer); if(!Number.isInteger(n)||n<1||n>5||!opts.some(o=>o.n===n)) add('answer-range','err','options','','정답 번호가 답지 범위 밖이에요.');
+    const n=Number(answer); if(!RX.answer.test(String(answer))||!opts.some(o=>o.n===n)) add('answer-range','err','options','','정답 번호가 답지 범위 밖이에요.');
     else add('answer-position','info','options',opts.find(o=>o.n===n).text,`입력한 정답: ${CIRC[n-1]}. 의미와 유일성은 사람이 확인해 주세요.`);
-    if(combo&&source?.truthLabels){ const expected=source.truthLabels.slice().sort().join(''); const chosen=opts.find(o=>o.n===n); if(chosen&&labelsIn(chosen.text).filter(x=>JAMO.includes(x)).sort().join('')!==expected) add('answer-combo','err','options',chosen.text,'입력한 정답 조합이 자료 판정과 달라 보여요.'); }
+    if(RX.answer.test(String(answer))&&combo&&source?.truthLabels){ const expected=source.truthLabels.slice().sort().join(''); const chosen=opts.find(o=>o.n===n); if(chosen&&labelsIn(chosen.text).filter(x=>JAMO.includes(x)).sort().join('')!==expected) add('answer-combo','err','options',chosen.text,'입력한 정답 조합이 자료 판정과 달라 보여요.'); }
   }
   const candidates=source?.climate?climateStmts(source.climate):source?.table?tableStmts(source.table):[];
   if(candidates.length){
     const norm=s=>s.replace(/\s|[.,]/g,''); const judged=opts.map(o=>{const c=candidates.find(c=>norm(c.text)===norm(o.text)); if(c) add('value','info','options',o.text,`${CIRC[o.n-1]} ${c.truth?'참':'거짓'} 후보: ${c.why}.`); return c;});
-    if(answer!==''&&answer!=null&&judged.every(Boolean)&&!combo){const right=judged.map((c,i)=>(neg?!c.truth:c.truth)?opts[i].n:0).filter(Boolean); if(right.length!==1||right[0]!==+answer) add('answer-value','err','options','','자료 값 판정과 입력한 정답이 달라 보여요.');}
+    if(RX.answer.test(String(answer))&&judged.every(Boolean)&&!combo){const right=judged.map((c,i)=>(neg?!c.truth:c.truth)?opts[i].n:0).filter(Boolean); if(right.length!==1||right[0]!==+answer) add('answer-value','err','options','','자료 값 판정과 입력한 정답이 달라 보여요.');}
   }
   return out;
 }
 
 /* 사람이 볼 것(경기도 문서 검토 관점에서 추림) */
 const MANUAL=[
-  ['scope','교육과정 범위 안의 내용이고, 교과서에 실린 개념인가?'],
-  ['one','평가 요소가 하나이고 발문에 드러나는가?'],
-  ['answer','정답이 하나뿐이고, 관점에 따라 오답지가 정답이 될 여지는 없는가?'],
-  ['need','자료를 읽지 않고도 풀리는 문항은 아닌가?'],
-  ['data','자료가 최근의 공신력 있는 통계이고 연도·출처를 적었는가?'],
-  ['print','흑백으로 인쇄해도 기호·선·음영이 구별되는가?'],
-  ['fair','특정 집단·종교·지역을 비하하거나 고정 관념을 부추기지 않는가?'],
-  ['same','기출·사설 모의고사 문항과 지나치게 비슷하지 않은가?'],
-  ['words','지명·용어 표기와 띄어쓰기가 교과서·수능 표기와 같은가?'],
+  [
+    "scope",
+    "교육과정 범위 안이고, 검정 교과서 절반 이상에 실린 내용인가?",
+    "출제 전반",
+    "경기 71쪽 1)"
+  ],
+  [
+    "detail",
+    "지나치게 세부적이거나 특수한 지식을 묻지 않는가?",
+    "출제 전반",
+    "경기 56쪽"
+  ],
+  [
+    "same",
+    "기출·사설 모의고사·참고서 문항과 지나치게 비슷하지 않은가?",
+    "출제 전반",
+    "경기 56쪽"
+  ],
+  [
+    "level",
+    "학년 수준에 맞는 지역 규모·용어·난도인가?",
+    "출제 전반",
+    "경기 107·109쪽"
+  ],
+  [
+    "one",
+    "평가 요소가 하나이고, 발문 끝부분에 드러나는가?",
+    "발문",
+    "경기 24쪽 ③⑤"
+  ],
+  [
+    "cond",
+    "정답을 정하는 데 필요한 조건이 빠짐없이 들어 있는가(단, …)?",
+    "발문",
+    "경기 24쪽 ⑦"
+  ],
+  [
+    "copy",
+    "교과서 문장을 그대로 옮기지 않았는가?",
+    "발문",
+    "정 I-19"
+  ],
+  [
+    "need",
+    "자료를 읽지 않고도 풀리는 문항은 아닌가?",
+    "자료",
+    "경기 54쪽"
+  ],
+  [
+    "data",
+    "최근의 공신력 있는 통계이고, 연도·출처를 적었는가?",
+    "자료",
+    "경기 36쪽 ①, 71쪽"
+  ],
+  [
+    "read",
+    "한 자료에 정보가 너무 많지 않고, 음수 값처럼 읽기 어려운 표현은 없는가?",
+    "자료",
+    "경기 100~101쪽"
+  ],
+  [
+    "note",
+    "생소한 용어에 주석(*)을 달고, 전도가 아닌 지도에 축척을 넣었는가?",
+    "자료",
+    "경기 71쪽 5)"
+  ],
+  [
+    "print",
+    "흑백으로 인쇄해도 기호·선·음영이 구별되는가?",
+    "자료",
+    "경기 74쪽"
+  ],
+  [
+    "made",
+    "창작 자료(시조·대화·보고서·게임)라면 발문에 그렇다고 밝히고, 규칙을 분명히 적었는가?",
+    "자료",
+    "경기 69·93~96쪽"
+  ],
+  [
+    "match",
+    "사진·글·지도의 내용이 서로 맞는가? 최신 사실인가(개최지·통계 연도)?",
+    "자료",
+    "경기 79·104쪽"
+  ],
+  [
+    "answer",
+    "정답이 하나뿐이고, 관점에 따라 오답지가 정답이 될 여지는 없는가?",
+    "답지",
+    "경기 55쪽"
+  ],
+  [
+    "lure",
+    "오답지가 모두 그럴듯하고, 발문 내용과 직접 관련되는가?",
+    "답지",
+    "경기 55쪽, 정 VIII-2"
+  ],
+  [
+    "fact",
+    "학문적으로 검증된 내용인가(인접 학문도 동의하는가)?",
+    "답지",
+    "경기 47쪽 ⑨, 102~105쪽"
+  ],
+  [
+    "fair",
+    "특정 집단·종교·지역을 비하하거나 고정 관념을 부추기지 않는가? 정치적 쟁점은 아닌가?",
+    "공정성",
+    "경기 53쪽, 정 II-1·VIII-8"
+  ],
+  [
+    "words",
+    "지명·용어 표기와 띄어쓰기가 교과서·수능 표기와 같은가?",
+    "표기",
+    "경기 113~135쪽"
+  ]
 ];
 
 /* ───────── 기출 조회 ───────── */
@@ -637,6 +1327,6 @@ return {setData,setKice,get data(){ return D; },get hasKice(){ return !!(K&&K.it
   josa,batchim,W,SEQ,SEQ_NAME,seqOf,seqIdx,orderLabels,rangeOf,seqList,condSentence,
   SCENES,DKINDS,FORMS,formOf,indirectStem,directStem,stemParts,stemText,
   koppen,KNAME,GNAME,noonAlt,dayLen,climateStmts,tableStmts,CM,
-  kindOf,KIND_ORDER,sortStmts,answerSet,checks,parseText,joinText,labelsIn,MANUAL,
+  kindOf,KIND_ORDER,sortStmts,answerSet,checks,parseText,joinText,labelsIn,MANUAL,NEW_RULES,SPACING,contentWords,parseSet,checkSet,parseAnswers,selection,conditionSpans,pointOf,
   gichulBy,stats,kiceOf,related,ACTS,goalOf,itemText,esc,underlineNeg,CIRC,JAMO,STU};
 })();
