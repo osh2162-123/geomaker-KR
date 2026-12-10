@@ -5,7 +5,7 @@
   'use strict';
   if(!/^https?:$/.test(location.protocol)) return;
   const seen=new Set(), q=[];
-  const tabs=[...document.querySelectorAll('[role="tab"][id^="hub-tab-"]')];
+  const tabs=[...document.querySelectorAll('[role="tab"][id^="hub-tab-"]')].filter(b=>b.id!=='hub-tab-idea');
   const label=b=>(b.getAttribute('aria-label')||b.textContent).replace(/\s+/g,' ').trim();
   function flush(){
     const g=window.goatcounter; if(!g||typeof g.count!=='function') return false;

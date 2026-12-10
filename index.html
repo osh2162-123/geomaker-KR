@@ -33,6 +33,7 @@
 <link rel="stylesheet" href="css/tools/population.css">
 <link rel="stylesheet" href="css/tools/agriculture.css">
 <link rel="stylesheet" href="css/tools/item.css">
+<link rel="stylesheet" href="css/tools/idea.css">
 <link rel="stylesheet" href="css/compat/vars.css">
 <link rel="stylesheet" href="css/compat/controls.css">
 <link rel="stylesheet" href="css/compat/drawer.css">
@@ -58,6 +59,7 @@
 <div class="tool t-population" id="hub-tool-population" role="tabpanel" aria-labelledby="hub-tab-population" hidden></div>
 <div class="tool t-agriculture" id="hub-tool-agriculture" role="tabpanel" aria-labelledby="hub-tab-agriculture" hidden></div>
 <div class="tool t-item" id="hub-tool-item" role="tabpanel" aria-labelledby="hub-tab-item" hidden></div>
+<div class="tool t-item t-idea" id="hub-tool-idea" role="tabpanel" aria-labelledby="hub-tab-idea" hidden></div>
     <div class="hub-wait" id="hubWait" hidden></div>
   </main>
   <footer class="hub-foot"><button type="button" class="hub-link" id="hubInstall" hidden>앱으로 설치</button><span>지리 자료 제작기 · 승현이 Claude(Anthropic)와 협업해 만들었습니다</span><a href="guide.html" target="_blank" rel="noopener">사용 안내</a><a href="licenses.html" target="_blank" rel="noopener">출처·라이선스</a></footer>
@@ -972,6 +974,12 @@
  <main class="desk idesk" aria-label="시험지 미리 보기"><div class="desk-bar"><button class="btn" id="iCopy" type="button">문항 복사</button><span id="iSummary" role="status"></span></div><div class="iscroll"><article class="ipaper" id="iPaper"></article><details class="sec"><summary>나누기 수정</summary><p class="sub">발문·자료·보기·선지를 고친 뒤 다른 칸을 누르면 반영돼요.</p><div id="iEdits"></div></details></div></main>
  <aside class="pane opts iside" aria-label="점검 결과"><div id="iResults"></div><details class="sec" open><summary>사람이 볼 것</summary><div id="iManual" class="imanual"></div></details><p class="sec sub">규칙 근거: 경기도교육청 「2024 평가문항 제작 방법(지리)」. 의미·정답의 최종 판단은 교사가 맡아요.</p></aside>
 </div></template>
+<template id="hub-tpl-idea">
+<div class="idea-wrap">
+ <aside class="pane"><section class="sec"><h2>아이디어 고르기</h2><label for="ideaSubject">과목</label><select id="ideaSubject"><option value="world">세계지리</option><option value="korea">한국지리</option></select><label for="ideaUnit">단원</label><select id="ideaUnit"><option value="all">전체 단원</option></select><p class="sub" id="ideaTotal"></p><p class="sub">성취기준은 연결 후보예요. 교과서와 교육과정 범위를 확인해 주세요.</p></section></aside>
+ <main class="idea-main"><h1>문항 아이디어</h1><div class="idea-cards" id="ideaCards"></div><details id="ideaGenerator" open><summary>새 꼴 만들기 · 해수면 상승 침수 확산</summary><div class="idea-actions"><button class="btn" type="button" id="ideaSVG">SVG 저장</button><button class="btn" type="button" id="ideaPNG">PNG 저장</button><button class="btn" type="button" id="ideaCopy">문항 복사</button><button class="btn primary" type="button" id="ideaSend">점검기로 보내기</button></div><label><input type="checkbox" id="ideaSolution">풀이 칸 색칠 (저장 그림에는 빠짐)</label><p id="ideaMsg" role="status"></p><div id="ideaPreview"></div><label for="ideaText">발문·조건·선지</label><textarea id="ideaText" readonly></textarea></details></main>
+ <aside class="pane idea-settings"><section class="sec"><h2>격자 설정</h2><label>행 <input type="number" id="ideaRows" min="3" max="8" value="5"></label><label>열 <input type="number" id="ideaCols" min="3" max="8" value="5"></label><label>벽돌 엇갈림 <input type="checkbox" id="ideaStagger"></label><label>상승 폭 (m) <input type="number" id="ideaRise" min="0.1" max="20" step="0.1" value="2"></label><label>조차 (m) <input type="number" id="ideaTide" min="0" max="20" step="0.1" value="2"></label><label>제방 높이 (m) <input type="number" id="ideaLevee" min="0" max="40" step="0.1" value="4"></label><label>지역 수 <select id="ideaCount"><option>3</option><option>4</option><option selected>5</option></select></label><p class="sub">서로 다른 답지 5개를 만들려면 지역이 3개 이상 필요해요.</p><button class="btn primary" type="button" id="ideaGenerate">새 격자</button></section><details class="sec" open><summary>칸 높이 수정 (m)</summary><div id="ideaCells" class="idea-cells"></div></details><p class="sec sub">칸 값을 고치면 풀이기로 정답 하나·함정 지역을 다시 확인해요. 해안은 왼쪽 변, 모서리 접촉은 제외해요.</p></aside>
+</div></template>
 <script src="js/engines/gengine.js"></script>
 <script src="js/engines/eengine.js"></script>
 <script src="js/engines/rengine.js"></script>
@@ -982,6 +990,7 @@
 <script src="js/engines/sengine.js"></script>
 <script src="js/engines/engine.js"></script>
 <script src="js/engines/iengine.js"></script>
+<script src="js/engines/ideaengine.js"></script>
 <script src="js/shell.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/tools/home.js"></script>
@@ -996,6 +1005,7 @@
 <script src="js/tools/population.js"></script>
 <script src="js/tools/agriculture.js"></script>
 <script src="js/tools/item.js"></script>
+<script src="js/tools/idea.js"></script>
 <script>HUB.start();</script>
 <script src="js/pwa.js"></script>
 <script src="js/stats.js"></script>
