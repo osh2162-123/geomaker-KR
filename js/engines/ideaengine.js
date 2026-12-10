@@ -62,25 +62,28 @@ function legacySolve(doc,level){const s=doc.settings,wet=new Set(),n=doc.heights
 function migrate(doc){const copy=JSON.parse(JSON.stringify(doc)),old=doc.v!==2,previous=doc.choices?.findIndex(c=>c.slice().sort().join('')===(doc.labels||[]).filter(l=>legacySolve(doc,Number(doc.settings.tide)/2+Number(doc.settings.rise)).includes(l.cell)&&!legacySolve(doc,Number(doc.settings.tide)/2).includes(l.cell)).map(l=>l.name).sort().join(''))+1;
  copy.v=2;copy.settings=settings(copy.settings);if(copy.settings.stagger&&copy.heights.length===copy.settings.rows*copy.settings.cols){const keep=copy.heights.map((_,i)=>i).filter(i=>!(Math.floor(i/copy.settings.cols)%2&&i%copy.settings.cols===copy.settings.cols-1)),map=new Map(keep.map((old,i)=>[old,i]));copy.heights=keep.map(i=>copy.heights[i]);copy.labels=copy.labels.filter(l=>map.has(l.cell)).map(l=>({...l,cell:map.get(l.cell)}));copy.walls=Object.fromEntries(Object.entries(copy.walls).flatMap(([k,v])=>{const [a,b]=k.split(':').map(Number);return (a===-1||map.has(a))&&map.has(b)?[[key(a===-1?-1:map.get(a),map.get(b)),v]]:[];}));}copy.heights=copy.heights.map(h=>Math.max(0,Math.round(h)));const check=evaluate(copy);return {doc:copy,changed:old&&previous!==check.answer,legacy:old};}
 function svg(doc,teacher=false){
- const s=settings(doc.settings),check=evaluate(doc),width=760,size=Math.min(56,420/(s.cols+(s.stagger?.5:0))),ox=68;
+ const s=settings(doc.settings),check=evaluate(doc),size=Math.min(56,420/(s.cols+(s.stagger?.5:0))),ox=68,lx=ox+s.cols*size+.3*size,width=Math.max(640,Math.ceil(lx+204+26));
  const esc=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
  const txt=(x,y,t,extra='')=>`<text x="${x}" y="${y}" ${extra}>${esc(t)}</text>`;
  const line=(x1,y1,x2,y2,dash=false)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#111" stroke-width="${dash?3:.8}" ${dash?'stroke-dasharray="2 3"':''}/>`;
  const wrap=(str,max)=>{const rows=[];let row='',n=0;for(const ch of str){const w=/[가-힣Ⓐ-Ⓔ○]/.test(ch)?13:7;if(n+w>max){rows.push(row);row='';n=0;}row+=ch;n+=w;}if(row)rows.push(row);return rows;};
- const rows=conditions(doc).flatMap(str=>wrap('○ '+str,width-88)),boxTop=74,boxBottom=boxTop+rows.length*20+16,oy=boxBottom+60,bottom=oy+s.rows*size,height=bottom+126;
+ const rows=conditions(doc).flatMap(str=>wrap('○ '+str,width-88)),boxTop=74,boxBottom=boxTop+rows.length*20+16,oy=boxBottom+60,bottom=oy+Math.max(s.rows*size,172),height=bottom+126;
  let out=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="해수면 상승 침수 확산 격자"><rect width="100%" height="100%" fill="white"/><g font-family="Batang,바탕,Noto Serif KR,serif" font-size="13" fill="#111">`;
  out+=txt(26,28,'1. 조건에 따라 해수면 상승 뒤 새로 침수되는 지역만을 있는 대로')+txt(42,49,'고른 것은? [3점]');
- out+=`<path d="M 329 ${boxTop} H 26 V ${boxBottom} H 734 V ${boxTop} H 431" fill="none" stroke="#111" stroke-width=".8"/>`+txt(width/2,boxTop+4,'<조 건>','text-anchor="middle" font-size="15"');
+ out+=`<path d="M ${width/2-51} ${boxTop} H 26 V ${boxBottom} H ${width-26} V ${boxTop} H ${width/2+51}" fill="none" stroke="#111" stroke-width=".8"/>`+txt(width/2,boxTop+4,'<조 건>','text-anchor="middle" font-size="15"');
  rows.forEach((r,i)=>out+=txt(40,boxTop+24+i*20,r));
  out+=txt(width/2,oy-20,'〈현재 간조 시 지역별 해발 고도〉','text-anchor="middle" font-size="15"');
  for(let r=0;r<s.rows;r++){const a=rect(s,rowStart(s,r));out+=`<rect x="${ox-34}" y="${oy+r*size}" width="${34+a.x*size}" height="${size}" fill="#ddd"/>`;}
  out+=txt(ox-18,oy+s.rows*size/2-10,'해','text-anchor="middle"')+txt(ox-18,oy+s.rows*size/2+14,'안','text-anchor="middle"');
  doc.heights.forEach((h,i)=>{const a=rect(s,i),x=ox+a.x*size,y=oy+a.y*size;out+=`<rect x="${x}" y="${y}" width="${size}" height="${size}" fill="${teacher&&check.newWet.includes(i)?'#bbb':'white'}" stroke="#111" stroke-width=".8"/>`+txt(x+5,y+15,h,'font-size="12"');const l=doc.labels.find(l=>l.cell===i);if(l)out+=txt(x+size-7,y+size-7,'ⒶⒷⒸⒹⒺ'['ABCDE'.indexOf(l.name)],'text-anchor="end" font-size="17"');});
  for(const edge of Object.keys(doc.walls)){const [i,j]=edge.split(':').map(Number),b=rect(s,j);if(i<0){out+=line(ox+b.x*size,oy+b.y*size,ox+b.x*size,oy+(b.y+1)*size,true);continue;}const a=rect(s,i);if(a.y===b.y){const x=ox+Math.max(a.x,b.x)*size;out+=line(x,oy+a.y*size,x,oy+(a.y+1)*size,true);}else{const y=oy+Math.max(a.y,b.y)*size;out+=line(ox+Math.max(a.x,b.x)*size,y,ox+Math.min(a.x+1,b.x+1)*size,y,true);}}
- const lx=530,ly=oy+Math.max(0,(s.rows*size-172)/2);
- out+=`<rect x="${lx}" y="${ly}" width="204" height="172" fill="white" stroke="#111" stroke-width=".8"/><rect x="${lx+18}" y="${ly+16}" width="168" height="64" fill="white" stroke="#111" stroke-width=".8"/>`+txt(lx+25,ly+36,'해발 고도', 'font-size="12"')+txt(lx+175,ly+67,'Ⓐ 지역','text-anchor="end" font-size="14"')+line(lx+33,ly+97,lx+33,ly+133,true)+txt(lx+57,ly+119,'제방')+txt(lx+18,ly+154,`(해발 고도 ${s.levee} m)`);
+ const ly=oy;
+ out+=`<rect x="${lx}" y="${ly}" width="204" height="172" fill="white" stroke="#111" stroke-width=".8"/><rect x="${lx+18}" y="${ly+16}" width="168" height="64" fill="white" stroke="#111" stroke-width=".8"/>`+txt(lx+25,ly+36,'해발 고도', 'font-size="12"')+txt(lx+175,ly+67,'Ⓐ 지역','text-anchor="end" font-size="14"')+line(lx+73,ly+100,lx+131,ly+100,true)+txt(lx+102,ly+127,'제방','text-anchor="middle"')+txt(lx+102,ly+154,`(해발 고도 ${s.levee} m)`,'text-anchor="middle"');
  out+=txt(26,bottom+25,'*간조 시 해수면을 해발 0 m로 하며, 같은 높이는 침수되지 않는다. 모서리 접촉은 연결이 아니다.','font-size="11"');
- const choices=doc.choices.map((c,i)=>'①②③④⑤'[i]+' '+c.map(n=>'ⒶⒷⒸⒹⒺ'['ABCDE'.indexOf(n)]).join(', '));choices.forEach((c,i)=>out+=txt(30+(i%3)*244,bottom+57+Math.floor(i/3)*27,c));
+ const choices=doc.choices.map((c,i)=>'①②③④⑤'[i]+' '+c.map(n=>'ⒶⒷⒸⒹⒺ'['ABCDE'.indexOf(n)]).join(', '));
+ const measure=typeof document!=='undefined'?document.createElement('canvas').getContext('2d'):null;if(measure)measure.font='13px Batang,바탕,"Noto Serif KR",serif';
+ const textWidth=str=>measure?measure.measureText(str).width:Array.from(str).reduce((n,ch)=>n+(/[가-힣Ⓐ-Ⓔ①-⑤]/.test(ch)?13:7),0),bodyWidth=width-60,oneRow=choices.length===5&&choices.every(c=>textWidth(c)<=bodyWidth/5);
+ choices.forEach((c,i)=>out+=txt(30+(i%(oneRow?5:3))*bodyWidth/(oneRow?5:3),bottom+57+Math.floor(i/(oneRow?5:3))*27,c));
  return out+'</g></svg>';
 }
 return {settings,rect,cellCount,neighbors,solve,evaluate,generate,plugins,text,conditions,svg,migrate};

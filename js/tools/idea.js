@@ -12,11 +12,10 @@ function cards(){
  const list=window.GMDATA.ideas.cards.filter(c=>c.subject===(korean?'korea':'world')&&(unit==='all'||c.unit===unit));
  for(const c of list){
   const article=el('article','idea-card');article.append(el('h3',null,c.shape+' × '+c.thinking+' × '+c.scene),el('p',null,c.desc));
-  const standards=korean?[]:D.curr.w15.std.filter(s=>s.u===c.unit);
-  const std=standards.find(s=>c.tool==='climate'?/기후/.test(s.text):c.tool==='population'?/인구|도시/.test(s.text):c.tool==='energy'?/자원|에너지/.test(s.text):c.tool==='religion'?/종교/.test(s.text):c.tool==='agriculture'?/식량|농업/.test(s.text):false)||standards[0];
-  if(std)article.append(el('p','sub',`성취기준 후보 [${std.code}] ${std.text}`));
-  const hits=D.gichul.filter(g=>String(+g.unit)===String(+c.unit)&&(g.tool===c.tool||(g.data||[]).includes(c.gdata)));
-  if(!korean)article.append(el('p','sub',`기출에 ${hits.length>=5?'자주 나옴':'드묾'} · ${hits.length}/220 (같은 단원·자료 유형, 5문항 기준)`));
+  const standards=(c.standards||[]).map(code=>D.curr.w15.std.find(s=>s.code===code)).filter(Boolean);
+  for(const std of standards)article.append(el('p','sub',`성취기준 후보 [${std.code}] ${std.text}`));
+  const hits=D.gichul.filter(g=>(c.standards||[]).includes(g.std));
+  if(!korean)article.append(el('p','sub',standards.length?`기출에 ${hits.length>=5?'자주 나옴':'드묾'} · ${hits.length}/220 (성취기준 후보 코드, 5문항 기준)`:'성취기준 후보 없음 · 기출 빈도 연결 없음'));
   else article.append(el('p','sub','단원 태그: '+window.GMDATA.ideas.koreaUnits.find(u=>u.u===c.unit).name+' (자체 분류)'));
   const b=el('button','btn',c.tool==='flood'?'격자 문항 만들기':'자료 도구 열기');b.type='button';b.addEventListener('click',()=>{if(c.tool==='flood'){openGenerator();}else HUB.show(c.tool).catch(()=>message('도구를 열지 못했어요.'));});article.append(b);board.append(article);
  }
